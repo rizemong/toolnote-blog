@@ -191,13 +191,33 @@ async function researchWithGoogleSearch(topic, apiKey, model) {
   }
 }
 
+async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
+  const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
+  let lastError = '';
+
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return res.json();
+      lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
+      if (res.status !== 503 && res.status !== 429) throw new Error(lastError);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  throw new Error(lastError);
+}
+
 async function generateWithGemini(topic, category, apiKey, model) {
   console.log('🔍 Google 검색으로 최신 정보 및 출처를 조사하는 중...');
   const research = await researchWithGoogleSearch(topic, apiKey, model);
-
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const researchBlock = research.notes
     ? `\n\n[최신 웹 검색 조사 결과 - 반드시 이 팩트를 우선 반영하세요]\n${research.notes}\n`
@@ -264,18 +284,7 @@ ${researchBlock}
     },
   };
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API 오류 (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
+  const data = await callGeminiWithFallback(payload, apiKey, model);
   const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawJson) {
     throw new Error('Gemini API 응답에서 본문 JSON을 찾을 수 없습니다.');

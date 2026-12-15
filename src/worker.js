@@ -227,6 +227,30 @@ function kstToUtcCron({ days, hour, minute }) {
   return `${kstMin} ${utcHour} * * ${utcDays.join(',')}`;
 }
 
+async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
+  const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
+  let lastError = '';
+
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return res.json();
+      lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
+      if (res.status !== 503 && res.status !== 429) throw new Error(lastError);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  throw new Error(lastError || 'Gemini API가 일시적으로 혼잡합니다. 잠시 후 다시 시도해 주세요.');
+}
+
 async function generatePostWithGemini({ topic, category, draft }, env) {
   if (!env.GEMINI_API_KEY) {
     throw new Error('Cloudflare 설정에 GEMINI_API_KEY가 등록되지 않았습니다.');
@@ -252,10 +276,6 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
   }
 
   const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-
   const prompt = `당신은 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 시니어 에디터입니다.
 구글 애드센스 승인과 검색 상위 노출(SEO)을 목표로, 독자가 끝까지 읽고 실질적인 도움을 얻는 장문 고품질 아티클을 작성하세요.
 
@@ -272,10 +292,8 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
 3. FAQ: 검색자가 궁금해할 질문과 답변 4개를 faq 배열에 작성하세요.
 4. 출처: 확실한 공식 홈페이지/요금제 URL 2~4개를 sources 배열에 작성하세요.`;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const data = await callGeminiWithFallback(
+    {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.65,
@@ -309,11 +327,10 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
           required: ['slug', 'title', 'description', 'tags', 'faq', 'sources', 'body'],
         },
       },
-    }),
-  });
-
-  if (!res.ok) throw new Error(`Gemini API 오류 (${res.status}): ${await res.text()}`);
-  const data = await res.json();
+    },
+    env.GEMINI_API_KEY,
+    model
+  );
   const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawJson) throw new Error('AI 응답에서 본문을 찾을 수 없습니다.');
 
@@ -377,14 +394,8 @@ async function suggestTopicsWithGemini(env) {
   const existingText = topics.map((t) => `- ${t.topic}`).join('\n');
 
   const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const data = await callGeminiWithFallback(
+    {
       contents: [
         {
           role: 'user',
@@ -393,7 +404,7 @@ async function suggestTopicsWithGemini(env) {
               text: `당신은 한국어 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
 한국의 직장인, 소상공인, 대학생, 1인 크리에이터가 실제로 한국(네이버·구글 코리아)에서 많이 검색하고 애드센스 단가(CPC)도 높은 새로운 블로그 주제 5개를 추천해 주세요.
 한국 실정(국내 협업/결제, 스마트스토어·카카오톡 연동, 한국어 지원, 원화 가성비 등)에 맞는 주제를 우선하세요.
-카테고리는 반드시 다음 목록 중에서만 고르세요: ${categories.join(', ')}
+카테고리 목록 중에서만 고르세요: ${categories.join(', ')}
 이미 아래 목록에 있는 주제와 중복되지 않게 선정하세요:\n${existingText}`,
             },
           ],
@@ -414,11 +425,10 @@ async function suggestTopicsWithGemini(env) {
           },
         },
       },
-    }),
-  });
-
-  if (!res.ok) throw new Error(`Gemini API 오류 (${res.status}): ${await res.text()}`);
-  const data = await res.json();
+    },
+    env.GEMINI_API_KEY,
+    model
+  );
   const suggested = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]');
   const existingSet = new Set(topics.map((t) => t.topic));
   const added = [];
