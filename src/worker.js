@@ -247,13 +247,30 @@ function kstToUtcCron({ days, hour, minute }) {
 
 function normalizeMarkdownBody(raw) {
   let text = String(raw || '').trim();
-  if ((text.match(/\n/g) || []).length >= 8) return text;
-  text = text
-    .replace(/\s+(#{2,3}\s+)/g, '\n\n$1')
-    .replace(/\|\s+\|/g, '|\n|')
-    .replace(/([^|\n])\s+(\|[^|\n]+\|)/g, '$1\n\n$2')
-    .replace(/\s+(\*\s+\*\*|\d+\.\s+\*\*)/g, '\n\n$1');
-  return text.trim();
+  if ((text.match(/\n/g) || []).length < 8) {
+    text = text
+      .replace(/\s+(#{2,3}\s+)/g, '\n\n$1')
+      .replace(/\|\s+\|/g, '|\n|')
+      .replace(/([^|\n])\s+(\|[^|\n]+\|)/g, '$1\n\n$2')
+      .replace(/\s+(\*\s+\*\*|\d+\.\s+\*\*)/g, '\n\n$1');
+  }
+  // 긴 단일 문단(240자 이상)을 2~3문장 단위로 자연스럽게 문단 분리
+  return text
+    .split(/\n{2,}/)
+    .map((block) => {
+      if (block.startsWith('#') || block.startsWith('|') || block.startsWith('*') || /^\d+\./.test(block) || block.length < 240) {
+        return block;
+      }
+      const sentences = block.split(/(?<=(?:다|요|니다)\.)\s+/);
+      if (sentences.length <= 3) return block;
+      const chunks = [];
+      for (let i = 0; i < sentences.length; i += 2) {
+        chunks.push(sentences.slice(i, i + 2).join(' '));
+      }
+      return chunks.join('\n\n');
+    })
+    .join('\n\n')
+    .trim();
 }
 
 async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
