@@ -225,7 +225,7 @@ async function researchWithGoogleSearch(topic, apiKey, model) {
   }
 }
 
-async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
+async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash') {
   const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
   let lastError = '';
 
@@ -408,7 +408,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
 
   const apiKey = process.env.GEMINI_API_KEY || '';
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 
   let topic = opts.topic;
   let category = opts.category;

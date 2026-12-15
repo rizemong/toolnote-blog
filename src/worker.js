@@ -342,7 +342,7 @@ function normalizeMarkdownBody(raw) {
     .trim();
 }
 
-async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
+async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash') {
   const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
   let lastError = '';
 
@@ -364,6 +364,53 @@ async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.
     }
   }
   throw new Error(lastError || 'Gemini API가 일시적으로 혼잡합니다. 잠시 후 다시 시도해 주세요.');
+}
+
+async function researchWithGoogleSearch(topic, apiKey, model = 'gemini-3.5-flash') {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `다음 주제에 대해 최신 공식 요금제(원화/달러), 구체적인 스펙·한도 수치, 최신 대표 제품/버전명, 실제 사용자들이 지적하는 단점과 숨은 비용을 웹 검색으로 조사해 핵심 팩트만 요약해 주세요.\n주제: ${topic}`,
+              },
+            ],
+          },
+        ],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2 },
+      }),
+    });
+    if (!res.ok) return { notes: '', sources: [] };
+    const data = await res.json();
+    const cand = data?.candidates?.[0];
+    const notes = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
+    const chunks = cand?.groundingMetadata?.groundingChunks || [];
+    const seen = new Set();
+    const sources = [];
+    for (const ch of chunks) {
+      const uri = ch?.web?.uri;
+      const title = ch?.web?.title;
+      if (!uri || seen.has(uri)) continue;
+      seen.add(uri);
+      let host = '';
+      try { host = new URL(uri).hostname; } catch {}
+      sources.push({ title: title ? `${title}${host ? ` (${host})` : ''}` : uri, url: uri });
+      if (sources.length >= 4) break;
+    }
+    return { notes, sources };
+  } catch {
+    return { notes: '', sources: [] };
+  }
 }
 
 async function generatePostWithGemini({ topic, category, draft }, env) {
@@ -390,23 +437,32 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
     targetCategory = topicsData[topicIdx].category || targetCategory;
   }
 
-  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-  const prompt = `당신은 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 시니어 에디터입니다.
-구글 애드센스 승인과 검색 상위 노출(SEO)을 목표로, 독자가 끝까지 읽고 실질적인 도움을 얻는 장문 고품질 아티클을 작성하세요.
+  const model = env.GEMINI_MODEL || 'gemini-3.5-flash';
+  const research = await researchWithGoogleSearch(targetTopic, env.GEMINI_API_KEY, model);
+  const researchBlock = research.notes
+    ? `\n\n[실시간 웹 검색 조사 결과 - 아래 최신 수치와 팩트를 반드시 우선 반영하세요]\n${research.notes}\n`
+    : '';
+
+  const prompt = `당신은 10년 경력의 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 수석 에디터입니다.
+단순 요약이나 뻔한 입문 설명을 피하고, 실무자가 의사결정할 때 바로 써먹을 수 있는 전문가 수준의 심층 비교 아티클을 작성하세요.
 
 주제: ${targetTopic}
 카테고리: ${targetCategory}
-
+${researchBlock}
 작성 규칙:
-1. 분량: 본문(body)은 한국어 공백 포함 3,000자 ~ 4,200자 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요.
-2. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
-   - 도입부: 독자가 겪는 현실적인 고민 공감 + 핵심 결론
-   - 한눈에 보는 핵심 비교표: Markdown 표(| 항목 | ... |)에 요금, 무료 한도, 주요 특징, 추천 대상 포함
-   - 서비스/도구별 상세 분석: 강점, 아쉬운 점, 실무 활용 예시
-   - 상황별 추천 가이드 & 도입 전 체크리스트
-3. FAQ: 검색자가 궁금해할 질문과 답변 4개를 faq 배열에 작성하세요.
-4. 출처: 요금제 페이지만 넣지 말고, **공식 제품 소개/주요 기능 화면(UI 스크린샷용)**, **공식 가이드/사용법 페이지**, **요금제 페이지** 등 다양한 공식 URL 3~4개를 sources 배열에 골고루 작성하세요.
-5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.`;
+1. 분량: 본문(body)은 한국어 공백 포함 3,200자 ~ 4,500자 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요.
+2. 전문성 필수 조건:
+   - "편리합니다", "좋습니다" 같은 추상적 표현 대신 **구체적인 수치(월 요금 원화/달러, 무료 한도 횟수/용량, 처리 속도, 지원 포맷, API 제한)**를 명시하세요.
+   - 실제 도입 시 겪는 **숨은 비용(추가 결제, 팀 요금제 전환 시점, 환율/부가세, 데이터 마이그레이션 한계)**과 **기술적 동작 차이**를 짚어주세요.
+   - 실제 업무 시나리오(예: 1인 사업자, 5인 팀, 대학생)별 월간 비용 계산이나 추천 조합을 제시하세요.
+3. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
+   - 도입부: 핵심 결론과 선택 기준을 2~3문장으로 먼저 제시
+   - 한눈에 보는 핵심 스펙·요금 비교표 (Markdown 표)
+   - 서비스/도구별 심층 분석 (핵심 강점, 치명적 아쉬운 점, 실무 적용 사례)
+   - 상황별 최종 추천 & 도입 전 함정(체크리스트)
+4. FAQ: 실무자가 실제로 부딪히는 구체적 질문과 답변 4개를 faq 배열에 작성하세요.
+5. 출처: 요금제뿐만 아니라 **공식 제품 소개/주요 기능 화면(UI 스크린샷용)**, **공식 가이드/사용법 페이지**, **요금제 페이지** 등 다양한 공식 URL 3~4개를 sources 배열에 골고루 작성하세요.
+6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.`;
 
   const data = await callGeminiWithFallback(
     {
@@ -483,9 +539,15 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
       mdLines.push(`    answer: ${JSON.stringify(q.answer)}`);
     }
   }
-  if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
+  const finalSources =
+    research.sources.length > 0
+      ? research.sources
+      : Array.isArray(parsed.sources)
+        ? parsed.sources
+        : [];
+  if (finalSources.length > 0) {
     mdLines.push('sources:');
-    for (const s of parsed.sources) {
+    for (const s of finalSources) {
       mdLines.push(`  - title: ${JSON.stringify(s.title)}`);
       mdLines.push(`    url: ${JSON.stringify(s.url)}`);
     }
