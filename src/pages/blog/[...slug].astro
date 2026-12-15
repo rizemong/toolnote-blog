@@ -2,6 +2,7 @@
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import AdSlot from '../../components/AdSlot.astro';
+import CoverGraphic from '../../components/CoverGraphic.astro';
 import { SITE_TITLE, SITE_AUTHOR } from '../../consts';
 
 export async function getStaticPaths() {
@@ -100,6 +101,12 @@ if (post.data.faq && post.data.faq.length > 0) {
       </header>
 
       <AdSlot label="본문 상단 광고 영역" />
+
+      <CoverGraphic
+        title={post.data.title}
+        category={post.data.category}
+        tags={post.data.tags}
+      />
 
       <div class="prose">
         <Content />
