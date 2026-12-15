@@ -365,7 +365,7 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
    - 서비스/도구별 상세 분석: 강점, 아쉬운 점, 실무 활용 예시
    - 상황별 추천 가이드 & 도입 전 체크리스트
 3. FAQ: 검색자가 궁금해할 질문과 답변 4개를 faq 배열에 작성하세요.
-4. 출처: 확실한 공식 홈페이지/요금제 URL 2~4개를 sources 배열에 작성하세요.
+4. 출처: 요금제 페이지만 넣지 말고, **공식 제품 소개/주요 기능 화면(UI 스크린샷용)**, **공식 가이드/사용법 페이지**, **요금제 페이지** 등 다양한 공식 URL 3~4개를 sources 배열에 골고루 작성하세요.
 5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.`;
 
   const data = await callGeminiWithFallback(

@@ -296,7 +296,7 @@ ${researchBlock}
           },
           sources: {
             type: 'ARRAY',
-            description: '참조한 공식 홈페이지/요금제/공식 문서 출처 2~4개 (확실한 공식 URL만 기재)',
+            description: '요금제뿐만 아니라 공식 제품 소개/주요 기능 화면(스크린샷용), 공식 가이드 등 다양한 공식 URL 3~4개',
             items: {
               type: 'OBJECT',
               properties: {
