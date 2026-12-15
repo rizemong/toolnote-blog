@@ -630,7 +630,8 @@ const ADMIN_HTML = `<!doctype html>
             <button type="button" class="btn" onclick="switchTab('posts')">← 목록으로</button>
             <h1 class="page-title" style="font-size:1.2rem;">글 수정</h1>
           </div>
-          <div style="display:flex;gap:0.5rem;">
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <button type="button" class="btn" id="copy-naver-btn">네이버용 서식 복사</button>
             <button type="button" class="btn" id="toggle-preview-btn">미리보기 켜기/끄기</button>
             <button type="button" class="btn btn-danger" id="delete-btn">삭제</button>
             <button type="button" class="btn btn-primary" id="save-btn">저장하기 (Ctrl+S)</button>
@@ -1213,6 +1214,29 @@ const ADMIN_HTML = `<!doctype html>
 
     el('f-body').addEventListener('input', updatePreview);
     el('toggle-preview-btn').onclick = () => el('editor-split').classList.toggle('edit-only');
+
+    el('copy-naver-btn').onclick = async () => {
+      updatePreview();
+      const titleHtml = '<h1>' + escapeHtml(el('f-title').value) + '</h1>';
+      const bodyHtml = el('f-preview').innerHTML;
+      const html = titleHtml + bodyHtml;
+      const plain = el('f-title').value + '\\n\\n' + el('f-preview').innerText;
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'text/html': new Blob([html], { type: 'text/html' }),
+              'text/plain': new Blob([plain], { type: 'text/plain' }),
+            }),
+          ]);
+        } else {
+          await navigator.clipboard.writeText(plain);
+        }
+        toast('네이버 블로그용 서식으로 복사되었습니다! 에디터에 Ctrl+V 하세요.');
+      } catch {
+        toast('복사 권한이 필요합니다. 미리보기 영역을 드래그해 복사해 주세요.', true);
+      }
+    };
 
     window.deletePost = async (file) => {
       if (!confirm('정말 이 글을 삭제할까요?')) return;
