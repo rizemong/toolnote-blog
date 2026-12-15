@@ -688,6 +688,111 @@ main {
   border-radius: 5px;
 }
 
+/* 문의 / 방명록 페이지 */
+.inquiry-form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.inquiry-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.inquiry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.inquiry-field label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.inquiry-field input,
+.inquiry-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.94rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+}
+
+.inquiry-field textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.inquiry-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.inquiry-btn {
+  appearance: none;
+  border: none;
+  background: var(--ink);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 0.65rem 1.35rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.inquiry-btn:hover {
+  background: #27272a;
+}
+
+.guestbook-list {
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+}
+
+.guestbook-item {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 1.15rem 1.25rem;
+}
+
+.guestbook-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  margin-bottom: 0.45rem;
+}
+
+.guestbook-reply {
+  margin-top: 0.85rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  .inquiry-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* FAQ 섹션 */
 .faq-section {
   margin-top: 3rem;

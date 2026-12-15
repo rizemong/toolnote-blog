@@ -3,6 +3,23 @@ const REPO_NAME = 'toolnote-blog';
 const REPO_BRANCH = 'main';
 const COOKIE_NAME = 'toolnote_admin_session';
 const MEMORY_VOTES = {};
+let MEMORY_INQUIRIES = [];
+
+async function readInquiries(env) {
+  if (env.BLOG_KV) {
+    const stored = await env.BLOG_KV.get('inquiries', 'json');
+    return Array.isArray(stored) ? stored : [];
+  }
+  return MEMORY_INQUIRIES;
+}
+
+async function writeInquiries(list, env) {
+  if (env.BLOG_KV) {
+    await env.BLOG_KV.put('inquiries', JSON.stringify(list));
+  } else {
+    MEMORY_INQUIRIES = list;
+  }
+}
 
 async function readAllVotes(env) {
   if (env.BLOG_KV) {
@@ -693,6 +710,10 @@ const ADMIN_HTML = `<!doctype html>
       <div class="sub-nav" id="sidebar-cat-list"></div>
       <button type="button" class="nav-btn" data-tab="ai">AI 자동 작성</button>
       <button type="button" class="nav-btn" data-tab="categories">카테고리 관리</button>
+      <button type="button" class="nav-btn" data-tab="inquiries">
+        <span>문의 · 방명록</span>
+        <span class="nav-pill" id="nav-inq-count">0</span>
+      </button>
       <div class="nav-label">운영 · 설정</div>
       <button type="button" class="nav-btn" data-tab="deploy">자동 예약 설정</button>
       <button type="button" class="nav-btn" data-tab="ads">
@@ -840,6 +861,11 @@ const ADMIN_HTML = `<!doctype html>
             <tbody id="cat-manage-tbody"></tbody>
           </table>
         </div>
+      </section>
+
+      <section class="panel" id="panel-inquiries">
+        <div class="page-head"><h1 class="page-title">문의 · 방명록 관리</h1></div>
+        <div id="admin-inquiries-list" style="display:grid;gap:1rem;"></div>
       </section>
 
       <section class="panel" id="panel-deploy">
@@ -1411,7 +1437,59 @@ const ADMIN_HTML = `<!doctype html>
       } catch (e) { toast(e.message, true); }
     };
 
-    Promise.all([loadCategories().then(loadPosts), loadTopics(), loadSiteAndAds()]).catch((e) => toast(e.message, true));
+    async function loadInquiries() {
+      const list = await apiJson('/inquiries');
+      el('nav-inq-count').textContent = list.length;
+      const box = el('admin-inquiries-list');
+      if (list.length === 0) {
+        box.innerHTML = '<div class="card" style="color:var(--muted);">아직 접수된 문의나 방명록이 없습니다.</div>';
+        return;
+      }
+      box.innerHTML = list.map((it) => {
+        const dt = new Date(it.createdAt).toLocaleString('ko-KR');
+        return '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.5rem;flex-wrap:wrap;">' +
+            '<div><strong>' + escapeHtml(it.name) + '</strong>' +
+            (it.contact ? ' <span style="color:var(--muted);font-size:0.84rem;">(' + escapeHtml(it.contact) + ')</span>' : '') +
+            (it.isPrivate ? ' <span class="badge badge-draft">비공개</span>' : ' <span class="badge badge-pub">공개</span>') +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:0.5rem;">' +
+              '<span style="font-size:0.8rem;color:var(--muted);">' + escapeHtml(dt) + '</span>' +
+              '<button class="btn btn-danger" style="padding:0.25rem 0.6rem;font-size:0.78rem;" onclick="deleteInquiry(\\'' + escapeHtml(it.id) + '\\')">삭제</button>' +
+            '</div>' +
+          '</div>' +
+          '<p style="margin:0 0 0.85rem;white-space:pre-wrap;">' + escapeHtml(it.message) + '</p>' +
+          '<div style="display:flex;gap:0.5rem;">' +
+            '<input type="text" id="reply-' + escapeHtml(it.id) + '" value="' + escapeHtml(it.reply || '') + '" placeholder="답변을 입력하세요..." />' +
+            '<button class="btn btn-primary" style="white-space:nowrap;" onclick="saveInquiryReply(\\'' + escapeHtml(it.id) + '\\')">답변 저장</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    window.saveInquiryReply = async (id) => {
+      try {
+        const reply = el('reply-' + id).value.trim();
+        await apiJson('/inquiries/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, reply }),
+        });
+        await loadInquiries();
+        toast('답변이 저장되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    window.deleteInquiry = async (id) => {
+      if (!confirm('이 문의/방명록을 삭제할까요?')) return;
+      try {
+        await apiJson('/inquiries?id=' + encodeURIComponent(id), { method: 'DELETE' });
+        await loadInquiries();
+        toast('삭제되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    Promise.all([loadCategories().then(loadPosts), loadTopics(), loadSiteAndAds(), loadInquiries()]).catch((e) => toast(e.message, true));
   </script>
 </body>
 </html>`;
@@ -1444,6 +1522,36 @@ export default {
       votes[slug] = cur;
       await writeAllVotes(votes, env);
       return jsonResponse({ slug, ...cur });
+    }
+
+    if (pathname === '/api/inquiries' && request.method === 'GET') {
+      const list = await readInquiries(env);
+      const publicOnly = list
+        .filter((it) => !it.isPrivate)
+        .map(({ id, name, message, createdAt, reply }) => ({ id, name, message, createdAt, reply }));
+      return jsonResponse(publicOnly);
+    }
+
+    if (pathname === '/api/inquiries' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const name = String(body.name || '').trim().slice(0, 30);
+      const contact = String(body.contact || '').trim().slice(0, 80);
+      const message = String(body.message || '').trim().slice(0, 1000);
+      if (!name || !message) return jsonResponse({ error: '이름과 내용을 입력해 주세요.' }, 400);
+
+      const list = await readInquiries(env);
+      const item = {
+        id: String(Date.now()),
+        name,
+        contact,
+        message,
+        isPrivate: Boolean(body.isPrivate),
+        createdAt: new Date().toISOString(),
+        reply: '',
+      };
+      list.unshift(item);
+      await writeInquiries(list.slice(0, 200), env);
+      return jsonResponse({ ok: true });
     }
 
     if (pathname === '/admin' || pathname === '/admin/') {
@@ -1594,6 +1702,26 @@ export default {
           const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-90 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 90 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash-lite\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
           await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
           return jsonResponse(config);
+        }
+
+        if (pathname === '/api/admin/inquiries' && request.method === 'GET') {
+          return jsonResponse(await readInquiries(env));
+        }
+
+        if (pathname === '/api/admin/inquiries/reply' && request.method === 'POST') {
+          const body = await request.json();
+          const list = await readInquiries(env);
+          const item = list.find((it) => it.id === body.id);
+          if (item) item.reply = String(body.reply || '').trim();
+          await writeInquiries(list, env);
+          return jsonResponse({ ok: true });
+        }
+
+        if (pathname === '/api/admin/inquiries' && request.method === 'DELETE') {
+          const id = url.searchParams.get('id') || '';
+          const list = (await readInquiries(env)).filter((it) => it.id !== id);
+          await writeInquiries(list, env);
+          return jsonResponse({ ok: true });
         }
 
         if (pathname === '/api/admin/site' && request.method === 'GET') {
