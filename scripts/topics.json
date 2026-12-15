@@ -35,7 +35,9 @@
   {
     "topic": "한국형 업무 환경에 최적화된 국산 및 외산 AI 번역·요약 툴 비교 및 추천",
     "category": "AI 툴",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "korean-optimized-ai-translation-summary-tools-comparison.md",
+    "generatedAt": "2026-12-15"
   },
   {
     "topic": "국내 중소기업 및 소상공인을 위한 클라우드 ERP 솔루션 도입 가이드",
