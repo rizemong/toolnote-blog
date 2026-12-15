@@ -1441,7 +1441,7 @@ const server = http.createServer(async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: `IT·AI·생산성 매거진 '툴노트'의 고단가(CPC) 블로그 주제 5개를 추천해 주세요.\n카테고리 목록: ${cats.join(', ')}\n중복 제외:\n${existingText}` }] }],
+          contents: [{ role: 'user', parts: [{ text: `한국 직장인·소상공인·크리에이터가 한국(네이버·구글 코리아)에서 실제로 많이 검색하고 애드센스 단가(CPC)도 높은 블로그 주제 5개를 추천해 주세요. (국내 활용성, 한국어 지원, 가성비 중심)\n카테고리 목록: ${cats.join(', ')}\n중복 제외:\n${existingText}` }] }],
           generationConfig: {
             temperature: 0.85,
             responseMimeType: 'application/json',

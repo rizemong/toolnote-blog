@@ -204,7 +204,7 @@ async function generateWithGemini(topic, category, apiKey, model) {
     : '';
 
   const prompt = `당신은 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 시니어 에디터입니다.
-구글 애드센스 승인과 검색 상위 노출(SEO)을 목표로, 독자가 끝까지 읽고 실질적인 도움을 얻는 장문 고품질 아티클을 작성하세요.
+한국의 직장인, 프리랜서, 소상공인, 1인 크리에이터가 네이버와 구글 코리아에서 실제로 많이 검색하는 실용적인 장문 아티클을 작성하세요.
 
 주제: ${topic}
 카테고리: ${category}
@@ -299,8 +299,11 @@ ${researchBlock}
 async function pickOrGenerateTopic(apiKey, model) {
   const raw = await fs.readFile(TOPICS_PATH, 'utf8');
   const topics = JSON.parse(raw);
-  const idx = topics.findIndex((t) => t.status === 'pending');
-  if (idx !== -1) {
+  const pendingIndices = topics
+    .map((t, i) => (t.status === 'pending' ? i : -1))
+    .filter((i) => i !== -1);
+  if (pendingIndices.length > 0) {
+    const idx = pendingIndices[Math.floor(Math.random() * pendingIndices.length)];
     return { topics, idx, item: topics[idx] };
   }
 
@@ -323,8 +326,9 @@ async function pickOrGenerateTopic(apiKey, model) {
           role: 'user',
           parts: [
             {
-              text: `당신은 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
-구글 애드센스 단가(CPC)가 높고 검색 수요가 꾸준한 새로운 블로그 주제 1개를 선정해 주세요.
+              text: `당신은 한국어 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
+한국의 직장인, 소상공인, 대학생, 1인 크리에이터가 실제로 한국(네이버·구글 코리아)에서 많이 검색하고 애드센스 광고 단가(CPC)도 높은 새로운 블로그 주제 1개를 선정해 주세요.
+한국 실정(국내 협업 툴, 스마트스토어·카톡 연동, 원화 요금제, 한국어 지원 여부 등)에 맞는 주제를 우선하세요.
 이미 다룬 아래 주제와 겹치지 않게 선정하세요:\n${existingList}`,
             },
           ],

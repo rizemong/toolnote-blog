@@ -240,10 +240,13 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
   if (!targetTopic) {
     const tFile = await ghGetFile('scripts/topics.json', env);
     topicsData = tFile ? JSON.parse(tFile.content) : [];
-    topicIdx = topicsData.findIndex((t) => t.status === 'pending');
-    if (topicIdx === -1) {
+    const pendingIndices = topicsData
+      .map((t, i) => (t.status === 'pending' ? i : -1))
+      .filter((i) => i !== -1);
+    if (pendingIndices.length === 0) {
       throw new Error('대기 중인 주제가 없습니다. 주제를 직접 입력하거나 대기 목록에 추가해 주세요.');
     }
+    topicIdx = pendingIndices[Math.floor(Math.random() * pendingIndices.length)];
     targetTopic = topicsData[topicIdx].topic;
     targetCategory = topicsData[topicIdx].category || targetCategory;
   }
@@ -387,8 +390,9 @@ async function suggestTopicsWithGemini(env) {
           role: 'user',
           parts: [
             {
-              text: `당신은 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
-구글 애드센스 광고 단가(CPC)가 높고 한국어 검색 수요가 꾸준한 새로운 블로그 주제 5개를 추천해 주세요.
+              text: `당신은 한국어 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
+한국의 직장인, 소상공인, 대학생, 1인 크리에이터가 실제로 한국(네이버·구글 코리아)에서 많이 검색하고 애드센스 단가(CPC)도 높은 새로운 블로그 주제 5개를 추천해 주세요.
+한국 실정(국내 협업/결제, 스마트스토어·카카오톡 연동, 한국어 지원, 원화 가성비 등)에 맞는 주제를 우선하세요.
 카테고리는 반드시 다음 목록 중에서만 고르세요: ${categories.join(', ')}
 이미 아래 목록에 있는 주제와 중복되지 않게 선정하세요:\n${existingText}`,
             },
