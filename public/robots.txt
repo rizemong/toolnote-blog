@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://example-tech-blog.pages.dev/sitemap-index.xml
+Sitemap: https://toolnote-blog.jca2337.workers.dev/sitemap-index.xml
