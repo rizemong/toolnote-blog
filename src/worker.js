@@ -245,6 +245,17 @@ function kstToUtcCron({ days, hour, minute }) {
   return `${kstMin} ${utcHour} * * ${utcDays.join(',')}`;
 }
 
+function normalizeMarkdownBody(raw) {
+  let text = String(raw || '').trim();
+  if ((text.match(/\n/g) || []).length >= 8) return text;
+  text = text
+    .replace(/\s+(#{2,3}\s+)/g, '\n\n$1')
+    .replace(/\|\s+\|/g, '|\n|')
+    .replace(/([^|\n])\s+(\|[^|\n]+\|)/g, '$1\n\n$2')
+    .replace(/\s+(\*\s+\*\*|\d+\.\s+\*\*)/g, '\n\n$1');
+  return text.trim();
+}
+
 async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash-lite') {
   const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
   let lastError = '';
@@ -308,7 +319,8 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
    - 서비스/도구별 상세 분석: 강점, 아쉬운 점, 실무 활용 예시
    - 상황별 추천 가이드 & 도입 전 체크리스트
 3. FAQ: 검색자가 궁금해할 질문과 답변 4개를 faq 배열에 작성하세요.
-4. 출처: 확실한 공식 홈페이지/요금제 URL 2~4개를 sources 배열에 작성하세요.`;
+4. 출처: 확실한 공식 홈페이지/요금제 URL 2~4개를 sources 배열에 작성하세요.
+5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.`;
 
   const data = await callGeminiWithFallback(
     {
@@ -388,7 +400,7 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
       mdLines.push(`    url: ${JSON.stringify(s.url)}`);
     }
   }
-  mdLines.push('---', '', String(parsed.body || '').trim(), '');
+  mdLines.push('---', '', normalizeMarkdownBody(parsed.body), '');
 
   await ghPutFile(`src/content/blog/${filename}`, mdLines.join('\n'), `AI: generate ${filename}`, env);
 

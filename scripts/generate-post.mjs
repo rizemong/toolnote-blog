@@ -57,6 +57,17 @@ function yamlEscape(str) {
   return JSON.stringify(String(str ?? ''));
 }
 
+function normalizeMarkdownBody(raw) {
+  let text = String(raw || '').trim();
+  if ((text.match(/\n/g) || []).length >= 8) return text;
+  text = text
+    .replace(/\s+(#{2,3}\s+)/g, '\n\n$1')
+    .replace(/\|\s+\|/g, '|\n|')
+    .replace(/([^|\n])\s+(\|[^|\n]+\|)/g, '$1\n\n$2')
+    .replace(/\s+(\*\s+\*\*|\d+\.\s+\*\*)/g, '\n\n$1');
+  return text.trim();
+}
+
 function buildMarkdown({ title, description, pubDate, createdAt, category, tags, draft, faq, sources, body }) {
   const lines = [
     '---',
@@ -85,7 +96,7 @@ function buildMarkdown({ title, description, pubDate, createdAt, category, tags,
     }
   }
 
-  lines.push('---', '', body.trim(), '');
+  lines.push('---', '', normalizeMarkdownBody(body), '');
   return lines.join('\n');
 }
 
@@ -240,7 +251,8 @@ ${researchBlock}
    - 도입 전 체크리스트 & 자주 하는 실수(주의사항): 숨은 비용, 무료 플랜 제한, 데이터 백업 등 실전 팁
 3. 문체: 과장되거나 광고 같은 어조를 피하고, 차분하고 신뢰감 있는 에디토리얼 매거진 톤("~합니다", "~하세요")을 유지하세요.
 4. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4~5개를 faq 배열에 작성하세요.
-5. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
+5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.
+6. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
 
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
