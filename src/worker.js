@@ -1391,10 +1391,17 @@ const ADMIN_HTML = `<!doctype html>
 
     async function loadTopics() {
       const topics = await apiJson('/topics');
-      el('topics-tbody').innerHTML = topics.map((t, idx) =>
+      const pending = topics
+        .map((t, idx) => ({ ...t, idx }))
+        .filter((t) => t.status !== 'done');
+      if (pending.length === 0) {
+        el('topics-tbody').innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:1.5rem;">대기 중인 주제가 없습니다. 위에서 추가하거나 "AI로 주제 5개 자동 채우기"를 눌러보세요.</td></tr>';
+        return;
+      }
+      el('topics-tbody').innerHTML = pending.map((t) =>
         '<tr><td>' + escapeHtml(t.topic) + '</td><td>' + escapeHtml(t.category) + '</td>' +
-        '<td><span class="badge ' + (t.status === 'done' ? 'badge-pub' : 'badge-draft') + '">' + (t.status === 'done' ? '작성 완료' : '대기 중') + '</span></td>' +
-        '<td style="text-align:right;"><button class="btn btn-danger" onclick="deleteTopic(' + idx + ')">삭제</button></td></tr>'
+        '<td><span class="badge badge-draft">대기 중</span></td>' +
+        '<td style="text-align:right;"><button class="btn btn-danger" onclick="deleteTopic(' + t.idx + ')">삭제</button></td></tr>'
       ).join('');
     }
 
