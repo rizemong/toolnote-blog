@@ -210,7 +210,7 @@ async function generateWithGemini(topic, category, apiKey, model) {
 카테고리: ${category}
 ${researchBlock}
 작성 규칙:
-1. 분량: 본문(body)은 반드시 한국어 공백 포함 **3,500자 ~ 5,000자 이상**으로 충실하고 깊이 있게 작성하세요. 요약식으로 짧게 끝내지 마세요.
+1. 분량: 본문(body)은 한국어 공백 포함 **3,000자 ~ 4,200자** 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요.
 2. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
    - 도입부: 독자가 겪는 현실적인 고민 공감 + 이 글을 끝까지 읽으면 얻게 되는 핵심 결론
    - 한눈에 보는 핵심 비교표: Markdown 표(| 항목 | ... |)에 구체적인 요금(무료/유료 가격대), 무료 한도, 주요 특징, 추천 대상을 포함
@@ -225,7 +225,7 @@ ${researchBlock}
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.65,
-      maxOutputTokens: 8192,
+      maxOutputTokens: 16384,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
