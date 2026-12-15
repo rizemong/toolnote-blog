@@ -1,0 +1,41 @@
+# Pages CMS (https://pagescms.org) 설정 파일
+# GitHub 저장소에 연결하면 무료로 웹 관리자 화면을 사용할 수 있습니다.
+media:
+  input: public/images
+  output: /images
+
+content:
+  - name: blog
+    label: 블로그 아티클
+    type: collection
+    path: src/content/blog
+    view:
+      fields: [title, category, pubDate, draft]
+    fields:
+      - name: title
+        label: 제목
+        type: string
+        required: true
+      - name: description
+        label: 요약 설명 (SEO)
+        type: string
+        required: true
+      - name: pubDate
+        label: 발행일
+        type: date
+        required: true
+      - name: category
+        label: 카테고리
+        type: string
+        default: AI 툴
+      - name: tags
+        label: 태그
+        type: string
+        list: true
+      - name: draft
+        label: 임시저장 (비공개)
+        type: boolean
+        default: false
+      - name: body
+        label: 본문 (Markdown)
+        type: rich-text

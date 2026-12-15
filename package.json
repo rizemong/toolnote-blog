@@ -1,0 +1,18 @@
+{
+  "name": "auto-blog-kr",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "admin": "node scripts/admin-server.mjs",
+    "build": "astro build",
+    "preview": "astro preview",
+    "generate": "node scripts/generate-post.mjs",
+    "generate:mock": "node scripts/generate-post.mjs --mock"
+  },
+  "dependencies": {
+    "@astrojs/rss": "^4.0.11",
+    "@astrojs/sitemap": "^3.3.0",
+    "astro": "^5.7.0"
+  }
+}

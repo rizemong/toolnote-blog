@@ -1,0 +1,20 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE_TITLE } from '../consts';
+---
+
+<BaseLayout title="블로그 소개" description={`${SITE_TITLE} 소개 및 편집 기준 안내`}>
+  <article class="page-sheet prose">
+    <h1 style="margin-top: 0;">{SITE_TITLE} 소개</h1>
+    <p>
+      <strong>{SITE_TITLE}</strong>는 실무자와 1인 크리에이터를 위해 AI 툴, 생산성 소프트웨어,
+      클라우드 서비스, 업무 자동화 노하우를 비교·정리하는 정보 블로그입니다.
+    </p>
+    <h2>콘텐츠 작성 원칙</h2>
+    <ul>
+      <li>실제 요금제, 기능 비교표, 도입 시 장단점을 객관적으로 정리합니다.</li>
+      <li>초보자도 바로 따라 할 수 있는 단계별 가이드를 제공합니다.</li>
+      <li>자주 묻는 질문(FAQ)을 통해 핵심 궁금증을 빠르게 해결합니다.</li>
+    </ul>
+  </article>
+</BaseLayout>

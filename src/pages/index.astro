@@ -1,0 +1,172 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import AdSlot from '../components/AdSlot.astro';
+import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
+
+const posts = (await getCollection('blog'))
+  .filter((post) => !post.data.draft)
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+const [featuredPost, ...otherPosts] = posts;
+const categories = ['전체', ...new Set(posts.map((post) => post.data.category))];
+
+const formatDate = (date: Date) =>
+  date.toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+const getReadingTime = (body: string | undefined) => {
+  const chars = (body ?? '').replace(/\s+/g, '').length;
+  return Math.max(1, Math.ceil(chars / 450));
+};
+---
+
+<BaseLayout title={SITE_TITLE} description={SITE_DESCRIPTION}>
+  <section class="editorial-intro">
+    <div>
+      <span class="editorial-kicker">ToolNote Editorial</span>
+      <h1 class="editorial-headline">
+        일하는 방식을 바꾸는<br />실전 AI · 생산성 툴 가이드
+      </h1>
+    </div>
+    <p class="editorial-lead">
+      {SITE_DESCRIPTION}. 과장된 홍보 대신 요금제, 기능 비교표, 도입 기준을 차분하게 정리합니다.
+    </p>
+  </section>
+
+  <div class="filter-bar">
+    <div class="filter-tabs" role="tablist" aria-label="카테고리 필터">
+      {
+        categories.map((cat, idx) => (
+          <button
+            type="button"
+            class={`filter-btn ${idx === 0 ? 'active' : ''}`}
+            data-category={cat}
+          >
+            {cat}
+          </button>
+        ))
+      }
+    </div>
+    <span class="count-label" id="post-count">{posts.length} Articles</span>
+  </div>
+
+  {
+    featuredPost && (
+      <article
+        class="featured-article"
+        id="featured-card"
+        data-category={featuredPost.data.category}
+      >
+        <a href={`/blog/${featuredPost.id}/`} class="featured-visual" aria-hidden="true">
+          <div class="featured-visual-grid" />
+          <span class="featured-visual-num">FEATURED · {featuredPost.data.category}</span>
+          <span class="featured-visual-title">{featuredPost.data.title}</span>
+        </a>
+        <div class="featured-body">
+          <span class="article-category">{featuredPost.data.category}</span>
+          <h2 class="featured-title">
+            <a href={`/blog/${featuredPost.id}/`}>{featuredPost.data.title}</a>
+          </h2>
+          <p class="featured-desc">{featuredPost.data.description}</p>
+          <div class="meta-row">
+            <time datetime={featuredPost.data.pubDate.toISOString()}>
+              {formatDate(featuredPost.data.pubDate)}
+            </time>
+            <span>·</span>
+            <span>읽기 {getReadingTime(featuredPost.body)}분</span>
+          </div>
+          <a href={`/blog/${featuredPost.id}/`} class="arrow-link">
+            아티클 읽기
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 8H12.5M12.5 8L8.5 4M12.5 8L8.5 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </article>
+    )
+  }
+
+  <AdSlot label="홈 배너 광고 영역" />
+
+  <section class="post-grid" id="post-grid">
+    {
+      posts.map((post, idx) => (
+        <article
+          class={`post-item filterable-post ${idx === 0 ? 'is-featured-dup' : ''}`}
+          data-category={post.data.category}
+          style={idx === 0 ? 'display: none;' : ''}
+        >
+          <div>
+            <div class="meta-row">
+              <span class="article-category">{post.data.category}</span>
+              <span>·</span>
+              <time datetime={post.data.pubDate.toISOString()}>
+                {formatDate(post.data.pubDate)}
+              </time>
+              <span>·</span>
+              <span>{getReadingTime(post.body)}분</span>
+            </div>
+            <h2 class="post-item-title">
+              <a href={`/blog/${post.id}/`}>{post.data.title}</a>
+            </h2>
+            <p class="post-item-desc">{post.data.description}</p>
+          </div>
+          <div class="post-item-footer">
+            <div class="tag-row">
+              {post.data.tags.slice(0, 3).map((tag) => (
+                <span class="tag-text">#{tag}</span>
+              ))}
+            </div>
+            <a href={`/blog/${post.id}/`} class="arrow-link">
+              읽기
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.5 8H12.5M12.5 8L8.5 4M12.5 8L8.5 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
+          </div>
+        </article>
+      ))
+    }
+  </section>
+
+  <script is:inline>
+    const buttons = document.querySelectorAll('.filter-btn');
+    const featuredCard = document.getElementById('featured-card');
+    const items = document.querySelectorAll('.filterable-post');
+    const countEl = document.getElementById('post-count');
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const selected = btn.getAttribute('data-category');
+        buttons.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        const isAll = selected === '전체';
+        if (featuredCard) {
+          featuredCard.style.display = isAll ? '' : 'none';
+        }
+
+        let visible = 0;
+        items.forEach((item) => {
+          const isDup = item.classList.contains('is-featured-dup');
+          if (isAll && isDup) {
+            item.style.display = 'none';
+            return;
+          }
+          const cat = item.getAttribute('data-category');
+          const show = isAll || cat === selected;
+          item.style.display = show ? '' : 'none';
+          if (show) visible++;
+        });
+
+        if (countEl) {
+          countEl.textContent = `${isAll ? visible + (featuredCard ? 1 : 0) : visible} Articles`;
+        }
+      });
+    });
+  </script>
+</BaseLayout>

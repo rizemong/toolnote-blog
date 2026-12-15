@@ -1,0 +1,26 @@
+[
+  {
+    "topic": "노션(Notion) AI vs 옵시디언(Obsidian) 2026년 생산성 앱 비교 및 추천",
+    "category": "생산성",
+    "status": "done",
+    "generatedFile": "notion-ai-vs-obsidian-2026-productivity-comparison.md",
+    "generatedAt": "2026-12-15"
+  },
+  {
+    "topic": "소상공인·1인 기업을 위한 무료 업무 자동화 툴 비교: Zapier vs Make vs n8n",
+    "category": "업무 자동화",
+    "status": "done",
+    "generatedFile": "free-business-automation-tools-zapier-make-n8n.md",
+    "generatedAt": "2026-12-15"
+  },
+  {
+    "topic": "기업용·개인용 클라우드 백업 및 동기화 서비스 비교: Google Drive vs OneDrive vs Dropbox",
+    "category": "클라우드 · 호스팅",
+    "status": "pending"
+  },
+  {
+    "topic": "유료 VPN 서비스 TOP 3 속도·보안·가격 비교 (원격근무 및 보안 필수 가이드)",
+    "category": "보안 · 네트워크",
+    "status": "pending"
+  }
+]

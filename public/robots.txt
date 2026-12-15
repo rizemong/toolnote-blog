@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://example-tech-blog.pages.dev/sitemap-index.xml

@@ -1,0 +1,30 @@
+---
+import { ADSENSE_CLIENT_ID, ADSENSE_ENABLED } from '../consts';
+
+interface Props {
+  slot?: string;
+}
+
+const { slot = '0000000000' } = Astro.props;
+---
+
+{
+  ADSENSE_ENABLED && (
+    <aside class="ad-slot" aria-label="광고">
+      <div class="ad-frame">
+        <span class="ad-caption">Advertisement</span>
+        <ins
+          class="adsbygoogle"
+          style="display:block"
+          data-ad-client={ADSENSE_CLIENT_ID}
+          data-ad-slot={slot}
+          data-ad-format="auto"
+          data-full-width-responsive="true"
+        />
+        <script is:inline>
+          (adsbygoogle = window.adsbygoogle || []).push({});
+        </script>
+      </div>
+    </aside>
+  )
+}

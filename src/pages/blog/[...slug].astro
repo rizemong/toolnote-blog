@@ -1,0 +1,181 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import AdSlot from '../../components/AdSlot.astro';
+import { SITE_TITLE, SITE_AUTHOR } from '../../consts';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('blog');
+  return posts
+    .filter((post) => !post.data.draft)
+    .map((post) => ({
+      params: { slug: post.id },
+      props: { post },
+    }));
+}
+
+const { post } = Astro.props;
+const { Content, headings } = await render(post);
+
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+
+const formatDate = (date: Date) =>
+  date.toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+const readingMinutes = Math.max(
+  1,
+  Math.ceil((post.body ?? '').replace(/\s+/g, '').length / 450)
+);
+
+const canonical = new URL(`/blog/${post.id}/`, Astro.site).toString();
+
+const articleSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: post.data.title,
+  description: post.data.description,
+  datePublished: post.data.pubDate.toISOString(),
+  dateModified: (post.data.updatedDate ?? post.data.pubDate).toISOString(),
+  author: {
+    '@type': 'Organization',
+    name: SITE_AUTHOR,
+  },
+  publisher: {
+    '@type': 'Organization',
+    name: SITE_TITLE,
+  },
+  mainEntityOfPage: canonical,
+};
+
+const jsonLd: Record<string, unknown>[] = [articleSchema];
+
+if (post.data.faq && post.data.faq.length > 0) {
+  jsonLd.push({
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: post.data.faq.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
+  });
+}
+---
+
+<BaseLayout
+  title={post.data.title}
+  description={post.data.description}
+  canonical={canonical}
+  jsonLd={jsonLd}
+  showProgress={true}
+>
+  <div class="article-shell">
+    <article class="article-main">
+      <nav class="breadcrumb" aria-label="현재 위치">
+        <a href="/">아티클</a>
+        <span>/</span>
+        <span>{post.data.category}</span>
+      </nav>
+
+      <header class="article-header">
+        <span class="article-category">{post.data.category}</span>
+        <h1 class="article-title">{post.data.title}</h1>
+        <p class="article-desc">{post.data.description}</p>
+        <div class="meta-row">
+          <span>{SITE_AUTHOR}</span>
+          <span>·</span>
+          <time datetime={post.data.pubDate.toISOString()}>
+            {formatDate(post.data.pubDate)}
+          </time>
+          <span>·</span>
+          <span>읽기 약 {readingMinutes}분</span>
+        </div>
+      </header>
+
+      <AdSlot label="본문 상단 광고 영역" />
+
+      <div class="prose">
+        <Content />
+      </div>
+
+      {
+        post.data.faq && post.data.faq.length > 0 && (
+          <section class="faq-section">
+            <h2 class="faq-heading">자주 묻는 질문</h2>
+            <div class="faq-list">
+              {post.data.faq.map((item, idx) => (
+                <div class="faq-item">
+                  <strong class="faq-q">0{idx + 1}. {item.question}</strong>
+                  <p class="faq-a">{item.answer}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      }
+
+      {
+        post.data.sources && post.data.sources.length > 0 && (
+          <section class="sources-section" aria-label="참고 자료">
+            <h2 class="sources-heading">참고 자료 및 출처</h2>
+            <ul class="sources-list">
+              {post.data.sources.map((src, idx) => (
+                <li class="sources-item">
+                  <span class="sources-num">{String(idx + 1).padStart(2, '0')}</span>
+                  <a
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="sources-link"
+                  >
+                    {src.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+
+      <AdSlot label="본문 하단 광고 영역" />
+    </article>
+
+    {
+      tocHeadings.length > 0 && (
+        <aside class="toc-sidebar" aria-label="목차">
+          <h2 class="toc-title">On this page</h2>
+          <ul class="toc-list">
+            {tocHeadings.map((h) => (
+              <li class={`toc-item depth-${h.depth}`}>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )
+    }
+  </div>
+
+  <script is:inline>
+    const bar = document.getElementById('reading-progress');
+    if (bar) {
+      window.addEventListener(
+        'scroll',
+        () => {
+          const docHeight =
+            document.documentElement.scrollHeight - window.innerHeight;
+          const pct = docHeight > 0 ? (window.scrollY / docHeight) * 100 : 0;
+          bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        },
+        { passive: true }
+      );
+    }
+  </script>
+</BaseLayout>

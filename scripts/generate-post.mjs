@@ -1,0 +1,367 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+const BLOG_DIR = path.join(ROOT_DIR, 'src', 'content', 'blog');
+const TOPICS_PATH = path.join(__dirname, 'topics.json');
+const ENV_PATH = path.join(ROOT_DIR, '.env');
+
+/** Load simple KEY=VALUE pairs from .env without overriding existing process.env. */
+async function loadEnv() {
+  try {
+    const raw = await fs.readFile(ENV_PATH, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+      if (!(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // .env 파일이 없어도 동작합니다.
+  }
+}
+
+function parseArgs(argv) {
+  const opts = {
+    topic: '',
+    category: 'AI 툴',
+    mock: false,
+    draft: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--mock') opts.mock = true;
+    else if (arg === '--draft') opts.draft = true;
+    else if (arg === '--topic' && argv[i + 1]) opts.topic = argv[++i];
+    else if (arg === '--category' && argv[i + 1]) opts.category = argv[++i];
+  }
+  return opts;
+}
+
+function sanitizeSlug(raw) {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || `post-${Date.now()}`;
+}
+
+function yamlEscape(str) {
+  return JSON.stringify(String(str ?? ''));
+}
+
+function buildMarkdown({ title, description, pubDate, category, tags, draft, faq, sources, body }) {
+  const lines = [
+    '---',
+    `title: ${yamlEscape(title)}`,
+    `description: ${yamlEscape(description)}`,
+    `pubDate: ${pubDate}`,
+    `category: ${yamlEscape(category)}`,
+    `tags: [${tags.map((t) => yamlEscape(t)).join(', ')}]`,
+    `draft: ${draft ? 'true' : 'false'}`,
+  ];
+
+  if (Array.isArray(faq) && faq.length > 0) {
+    lines.push('faq:');
+    for (const item of faq) {
+      lines.push(`  - question: ${yamlEscape(item.question)}`);
+      lines.push(`    answer: ${yamlEscape(item.answer)}`);
+    }
+  }
+
+  if (Array.isArray(sources) && sources.length > 0) {
+    lines.push('sources:');
+    for (const src of sources) {
+      lines.push(`  - title: ${yamlEscape(src.title)}`);
+      lines.push(`    url: ${yamlEscape(src.url)}`);
+    }
+  }
+
+  lines.push('---', '', body.trim(), '');
+  return lines.join('\n');
+}
+
+function generateMockArticle(topic, category) {
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const slug = `mock-guide-${Date.now()}`;
+  return {
+    slug,
+    title: `${topic} — 핵심 비교 및 실전 선택 가이드`,
+    description: `${topic}에 대해 주요 기능, 요금제, 장단점 비교표와 실무 적용 팁을 한눈에 정리한 테스트 가이드입니다.`,
+    category,
+    tags: ['테스트포스트', category, '비교가이드', '생산성'],
+    faq: [
+      {
+        question: '실제 AI 글 생성은 어떻게 켜나요?',
+        answer: '프로젝트 루트의 .env 파일에 무료 Gemini API 키(GEMINI_API_KEY)를 입력한 뒤 npm run generate 명령을 실행하면 됩니다.',
+      },
+      {
+        question: '자동 생성된 글을 검토 후 발행할 수 있나요?',
+        answer: '네. npm run generate -- --draft 옵션을 사용하면 초안(draft: true) 상태로 저장되어 확인 후 발행할 수 있습니다.',
+      },
+    ],
+    body: `> 이 글은 \`--mock\` 테스트 모드로 생성된 샘플 포스트입니다. 실제 운영 시에는 \`GEMINI_API_KEY\`를 설정해 맞춤형 SEO 원고를 자동 생성할 수 있습니다.
+
+${topic}에 관심이 있는 실무자와 1인 크리에이터를 위해 핵심 기준을 정리했습니다. (생성일: ${dateStr})
+
+## 한눈에 보는 핵심 비교표
+
+| 비교 항목 | 무료 플랜 | 프로(유료) 플랜 | 비고 |
+| :--- | :--- | :--- | :--- |
+| **초기 비용** | 0원 | 월 10~20달러 내외 | 연간 결제 시 할인 |
+| **자동화 연동** | 기본 기능 제공 | API 및 웹훅 지원 | 실무 효율 향상 |
+| **추천 대상** | 입문자·테스트 목적 | 팀·수익화 운영자 | 트래픽 증가 시 업그레이드 |
+
+## 도입 전 확인해야 할 3가지 기준
+
+1. **유지 비용 대비 효율**: 무료 티어로 먼저 테스트한 뒤, 실제 시간 절약 효과가 검증되면 유료 플랜을 고려하세요.
+2. **기존 도구와의 연동성**: 현재 사용 중인 캘린더, 메신저, 클라우드 저장소와 자연스럽게 연결되는지 확인해야 합니다.
+3. **데이터 백업 및 이식성**: Markdown이나 CSV 등 표준 포맷으로 데이터를 내보낼 수 있는지 체크하세요.
+
+## 마무리 요약
+
+처음부터 완벽한 유료 도구를 고르기보다 **무료 플랜으로 작은 워크플로우를 먼저 완성**해 보는 것이 가장 안전합니다.`,
+  };
+}
+
+async function researchWithGoogleSearch(topic, apiKey, model) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const payload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `다음 주제에 대해 최신 공식 요금제, 무료 플랜 한도, 핵심 기능, 주요 변경점을 웹 검색으로 정확히 조사해 요약해 주세요.\n주제: ${topic}`,
+          },
+        ],
+      },
+    ],
+    tools: [{ google_search: {} }],
+    generationConfig: {
+      temperature: 0.2,
+    },
+  };
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      console.log(`⚠️ 웹 검색 리서치 생략 (${res.status}), 기본 생성으로 진행합니다.`);
+      return { notes: '', sources: [] };
+    }
+
+    const data = await res.json();
+    const candidate = data?.candidates?.[0];
+    const notes = candidate?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
+    const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+
+    const seen = new Set();
+    const sources = [];
+    for (const chunk of chunks) {
+      const uri = chunk?.web?.uri;
+      const title = chunk?.web?.title;
+      if (!uri || seen.has(uri)) continue;
+      seen.add(uri);
+      sources.push({
+        title: title ? `${title} (${new URL(uri).hostname})` : uri,
+        url: uri,
+      });
+      if (sources.length >= 6) break;
+    }
+
+    return { notes, sources };
+  } catch (err) {
+    console.log(`⚠️ 웹 검색 리서치 중 오류(${err.message}), 기본 생성으로 진행합니다.`);
+    return { notes: '', sources: [] };
+  }
+}
+
+async function generateWithGemini(topic, category, apiKey, model) {
+  console.log('🔍 Google 검색으로 최신 정보 및 출처를 조사하는 중...');
+  const research = await researchWithGoogleSearch(topic, apiKey, model);
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const researchBlock = research.notes
+    ? `\n\n[최신 웹 검색 조사 결과 - 반드시 이 팩트를 우선 반영하세요]\n${research.notes}\n`
+    : '';
+
+  const prompt = `당신은 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 시니어 에디터입니다.
+구글 애드센스 승인과 검색 상위 노출(SEO)을 목표로, 독자가 끝까지 읽고 실질적인 도움을 얻는 장문 고품질 아티클을 작성하세요.
+
+주제: ${topic}
+카테고리: ${category}
+${researchBlock}
+작성 규칙:
+1. 분량: 본문(body)은 반드시 한국어 공백 포함 **3,500자 ~ 5,000자 이상**으로 충실하고 깊이 있게 작성하세요. 요약식으로 짧게 끝내지 마세요.
+2. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
+   - 도입부: 독자가 겪는 현실적인 고민 공감 + 이 글을 끝까지 읽으면 얻게 되는 핵심 결론
+   - 한눈에 보는 핵심 비교표: Markdown 표(| 항목 | ... |)에 구체적인 요금(무료/유료 가격대), 무료 한도, 주요 특징, 추천 대상을 포함
+   - 서비스/도구별 상세 분석: 각각의 실제 강점, 아쉬운 점(단점), 실무 활용 예시를 구체적으로 설명
+   - 상황별 추천 가이드: "완전 초보자라면", "비용을 아끼고 싶다면", "업무 자동화/확장을 원한다면" 등 독자 유형별 명확한 선택 기준 제시
+   - 도입 전 체크리스트 & 자주 하는 실수(주의사항): 숨은 비용, 무료 플랜 제한, 데이터 백업 등 실전 팁
+3. 문체: 과장되거나 광고 같은 어조를 피하고, 차분하고 신뢰감 있는 에디토리얼 매거진 톤("~합니다", "~하세요")을 유지하세요.
+4. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4~5개를 faq 배열에 작성하세요.
+5. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
+
+  const payload = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.65,
+      maxOutputTokens: 8192,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          slug: { type: 'STRING', description: 'URL용 영문 kebab-case 슬러그' },
+          title: { type: 'STRING', description: 'SEO 최적화된 한국어 제목' },
+          description: { type: 'STRING', description: '120~150자 내외의 메타 설명' },
+          tags: { type: 'ARRAY', items: { type: 'STRING' } },
+          faq: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                question: { type: 'STRING' },
+                answer: { type: 'STRING' },
+              },
+              required: ['question', 'answer'],
+            },
+          },
+          sources: {
+            type: 'ARRAY',
+            description: '참조한 공식 홈페이지/요금제/공식 문서 출처 2~4개 (확실한 공식 URL만 기재)',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                title: { type: 'STRING' },
+                url: { type: 'STRING' },
+              },
+              required: ['title', 'url'],
+            },
+          },
+          body: { type: 'STRING', description: 'Markdown 형식 본문 (H2/H3/비교표 포함)' },
+        },
+        required: ['slug', 'title', 'description', 'tags', 'faq', 'sources', 'body'],
+      },
+    },
+  };
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini API 오류 (${res.status}): ${errText}`);
+  }
+
+  const data = await res.json();
+  const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawJson) {
+    throw new Error('Gemini API 응답에서 본문 JSON을 찾을 수 없습니다.');
+  }
+
+  const parsed = JSON.parse(rawJson);
+  const finalSources =
+    research.sources.length > 0
+      ? research.sources
+      : Array.isArray(parsed.sources)
+        ? parsed.sources
+        : [];
+  return {
+    ...parsed,
+    slug: sanitizeSlug(parsed.slug),
+    category,
+    sources: finalSources,
+  };
+}
+
+async function pickNextTopic() {
+  const raw = await fs.readFile(TOPICS_PATH, 'utf8');
+  const topics = JSON.parse(raw);
+  const idx = topics.findIndex((t) => t.status === 'pending');
+  if (idx === -1) {
+    return { topics, idx: -1, item: null };
+  }
+  return { topics, idx, item: topics[idx] };
+}
+
+async function main() {
+  await loadEnv();
+  const opts = parseArgs(process.argv.slice(2));
+
+  let topic = opts.topic;
+  let category = opts.category;
+  let queueState = null;
+
+  if (!topic) {
+    queueState = await pickNextTopic();
+    if (!queueState.item) {
+      console.log('대기 중인 주제가 없습니다. scripts/topics.json에 주제를 추가하거나 --topic 옵션을 사용하세요.');
+      return;
+    }
+    topic = queueState.item.topic;
+    category = queueState.item.category || category;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const useMock = opts.mock || !apiKey;
+
+  if (!opts.mock && !apiKey) {
+    console.log('ℹ️ GEMINI_API_KEY가 설정되지 않아 무료 테스트 모드(--mock)로 생성합니다.');
+  }
+
+  console.log(`📝 글 생성 중: "${topic}" (모드: ${useMock ? '테스트 Mock' : `Gemini ${model}`})`);
+
+  const article = useMock
+    ? generateMockArticle(topic, category)
+    : await generateWithGemini(topic, category, apiKey, model);
+
+  const pubDate = new Date().toISOString().slice(0, 10);
+  const filename = `${article.slug}.md`;
+  const targetPath = path.join(BLOG_DIR, filename);
+
+  await fs.mkdir(BLOG_DIR, { recursive: true });
+  const markdown = buildMarkdown({
+    ...article,
+    pubDate,
+    draft: opts.draft,
+  });
+
+  await fs.writeFile(targetPath, markdown, 'utf8');
+  console.log(`✅ 저장 완료: src/content/blog/${filename}`);
+
+  if (queueState && queueState.idx !== -1 && !opts.mock) {
+    queueState.topics[queueState.idx].status = 'done';
+    queueState.topics[queueState.idx].generatedFile = filename;
+    queueState.topics[queueState.idx].generatedAt = pubDate;
+    await fs.writeFile(TOPICS_PATH, JSON.stringify(queueState.topics, null, 2) + '\n', 'utf8');
+    console.log('📌 scripts/topics.json 상태 업데이트 완료');
+  }
+}
+
+main().catch((err) => {
+  console.error('❌ 글 생성 실패:', err.message);
+  process.exitCode = 1;
+});
