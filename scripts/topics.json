@@ -16,7 +16,9 @@
   {
     "topic": "기업용·개인용 클라우드 백업 및 동기화 서비스 비교: Google Drive vs OneDrive vs Dropbox",
     "category": "클라우드 · 호스팅",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "google-drive-vs-onedrive-vs-dropbox-cloud-backup-comparison.md",
+    "generatedAt": "2026-12-15"
   },
   {
     "topic": "유료 VPN 서비스 TOP 3 속도·보안·가격 비교 (원격근무 및 보안 필수 가이드)",
