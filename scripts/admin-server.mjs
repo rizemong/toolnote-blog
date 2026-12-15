@@ -309,6 +309,34 @@ function serializeMarkdown({ title, description, pubDate, createdAt, category, t
   return lines.join('\n');
 }
 
+function extractSourcesFromYaml(extraYaml) {
+  const sources = [];
+  if (!extraYaml) return sources;
+  const lines = extraYaml.split(/\r?\n/);
+  let inSources = false;
+  let cur = null;
+  for (const line of lines) {
+    if (/^sources:\s*$/.test(line)) { inSources = true; continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inSources = false; continue; }
+    if (!inSources) continue;
+    const tMatch = line.match(/^\s*-\s*title:\s*(.+)$/);
+    if (tMatch) {
+      let t = tMatch[1].trim();
+      try { t = JSON.parse(t); } catch {}
+      cur = { title: t, url: '' };
+      sources.push(cur);
+      continue;
+    }
+    const uMatch = line.match(/^\s*url:\s*(.+)$/);
+    if (uMatch && cur) {
+      let u = uMatch[1].trim();
+      try { u = JSON.parse(u); } catch {}
+      cur.url = u;
+    }
+  }
+  return sources.filter((s) => s.url);
+}
+
 async function listPosts() {
   await fs.mkdir(BLOG_DIR, { recursive: true });
   const files = (await fs.readdir(BLOG_DIR)).filter((f) => f.endsWith('.md') || f.endsWith('.mdx'));
@@ -327,6 +355,7 @@ async function listPosts() {
       tags: Array.isArray(meta.tags) ? meta.tags : [],
       draft: Boolean(meta.draft),
       extraYaml,
+      sources: extractSourcesFromYaml(extraYaml),
       body,
     });
   }
@@ -623,9 +652,16 @@ const ADMIN_HTML = `<!doctype html>
             </div>
           </div>
           <div class="field" style="margin-bottom:0;">
-            <div style="display:flex;justify-content:space-between;margin-bottom:0.25rem;">
-              <label for="f-body">본문 (Markdown)</label>
-              <span style="font-size:0.78rem;color:var(--muted);">오른쪽에서 실시간 화면을 미리 볼 수 있습니다</span>
+            <div id="capture-sources-box" style="display:none;background:#f4f4f2;border:1px solid var(--line);border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.85rem;">
+              <div style="font-size:0.82rem;font-weight:700;margin-bottom:0.45rem;">캡처 추천 공식 페이지 (열어서 Win+Shift+S 캡처 후 아래 본문에 Ctrl+V 하세요)</div>
+              <div id="capture-sources-links" style="display:flex;flex-wrap:wrap;gap:0.45rem;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;gap:0.5rem;flex-wrap:wrap;">
+              <label for="f-body" style="margin:0;">본문 (Markdown) — 캡처 후 Ctrl+V로 이미지 바로 삽입</label>
+              <div style="display:flex;gap:0.5rem;align-items:center;">
+                <input type="file" id="img-upload-input" accept="image/*" style="display:none;" />
+                <button type="button" class="btn" id="img-upload-btn" style="padding:0.3rem 0.65rem;font-size:0.8rem;">+ 이미지 파일 올리기</button>
+              </div>
             </div>
             <div class="editor-split" id="editor-split">
               <textarea id="f-body" class="body-editor"></textarea>
@@ -812,6 +848,7 @@ const ADMIN_HTML = `<!doctype html>
       let tableHeadDone = false;
 
       const inlineFmt = (s) => escapeHtml(s)
+        .replace(/!\\[([^\\]]*)\\]\\(([^)]+)\\)/g, '<img src="$2" alt="$1" style="max-width:100%;border-radius:8px;margin:0.75rem 0;border:1px solid #e4e4e7;" />')
         .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')
         .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
         .replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, '<a href="$2" target="_blank">$1</a>');
@@ -1029,9 +1066,71 @@ const ADMIN_HTML = `<!doctype html>
       el('f-tags').value = (p.tags || []).join(', ');
       el('f-draft').checked = p.draft;
       el('f-body').value = p.body;
+      const srcBox = el('capture-sources-box');
+      const srcLinks = el('capture-sources-links');
+      if (Array.isArray(p.sources) && p.sources.length > 0) {
+        srcBox.style.display = 'block';
+        srcLinks.innerHTML = p.sources.map((s) =>
+          '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" class="btn" style="padding:0.32rem 0.65rem;font-size:0.8rem;">' + escapeHtml(s.title) + ' ↗</a>'
+        ).join('');
+      } else {
+        srcBox.style.display = 'none';
+        srcLinks.innerHTML = '';
+      }
       updatePreview();
       switchTab('editor');
     };
+
+    function insertTextAtCursor(textarea, text) {
+      const start = textarea.selectionStart || 0;
+      const end = textarea.selectionEnd || 0;
+      const val = textarea.value;
+      textarea.value = val.slice(0, start) + text + val.slice(end);
+      textarea.selectionStart = textarea.selectionEnd = start + text.length;
+      updatePreview();
+    }
+
+    async function uploadImageFile(file) {
+      toast('이미지 저장 중...');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const base64 = String(reader.result || '').split(',')[1] || '';
+          const ext = (file.type && file.type.split('/')[1]) || 'png';
+          const res = await fetch('/api/upload-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ base64, ext }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '업로드 실패');
+          insertTextAtCursor(el('f-body'), '\\n\\n![공식 화면 참고 이미지](' + data.url + ')\\n\\n');
+          toast('이미지가 본문에 삽입되었습니다!');
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    el('img-upload-btn').onclick = () => el('img-upload-input').click();
+    el('img-upload-input').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) uploadImageFile(file);
+      e.target.value = '';
+    };
+    el('f-body').addEventListener('paste', (e) => {
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          e.preventDefault();
+          const file = item.getAsFile();
+          if (file) uploadImageFile(file);
+          break;
+        }
+      }
+    });
 
     el('f-body').addEventListener('input', updatePreview);
     el('toggle-preview-btn').onclick = () => el('editor-split').classList.toggle('edit-only');
@@ -1497,6 +1596,16 @@ const server = http.createServer(async (req, res) => {
       }
       await fs.writeFile(TOPICS_PATH, JSON.stringify(topics, null, 2) + '\n', 'utf8');
       return sendJson(res, 200, { ok: true, addedCount });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/upload-image') {
+      const body = await readJsonBody(req);
+      const ext = String(body.ext || 'png').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
+      const filename = `img-${Date.now()}.${ext}`;
+      const imgDir = path.join(ROOT_DIR, 'public', 'images');
+      await fs.mkdir(imgDir, { recursive: true });
+      await fs.writeFile(path.join(imgDir, filename), Buffer.from(String(body.base64 || ''), 'base64'));
+      return sendJson(res, 200, { ok: true, url: `/images/${filename}` });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/generate') {
