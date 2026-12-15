@@ -1073,7 +1073,7 @@ const ADMIN_HTML = `<!doctype html>
         srcLinks.innerHTML = p.sources.map((s) =>
           '<div style="display:inline-flex;align-items:center;gap:0.25rem;background:#fff;border:1px solid var(--line);border-radius:7px;padding:0.2rem 0.35rem;">' +
             '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;font-weight:600;color:var(--ink);padding:0.15rem 0.35rem;">' + escapeHtml(s.title) + ' ↗</a>' +
-            '<button type="button" class="btn btn-accent" style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="fetchOgImage(\\'' + escapeHtml(s.url) + '\\', this)">+ 이미지 가져오기</button>' +
+            '<button type="button" class="btn btn-accent" style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="fetchOgImage(\\'' + escapeHtml(s.url) + '\\', \\'' + escapeHtml(s.title) + '\\', this)">+ 이미지 가져오기</button>' +
           '</div>'
         ).join('');
       } else {
@@ -1084,7 +1084,7 @@ const ADMIN_HTML = `<!doctype html>
       switchTab('editor');
     };
 
-    window.fetchOgImage = async (pageUrl, btn) => {
+    window.fetchOgImage = async (pageUrl, hintTitle, btn) => {
       const orig = btn.textContent;
       btn.disabled = true;
       btn.textContent = '가져오는 중...';
@@ -1096,8 +1096,8 @@ const ADMIN_HTML = `<!doctype html>
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || '가져오기 실패');
-        insertImageSmartly(el('f-body'), '![공식 참고 이미지](' + data.url + ')');
-        toast('공식 이미지를 가져와 알맞은 위치에 넣었습니다!');
+        insertImageSmartly(el('f-body'), '![' + (hintTitle || '공식 참고 이미지') + '](' + data.url + ')', hintTitle);
+        toast('해당 서비스 설명 위치에 이미지를 넣었습니다!');
       } catch (e) {
         toast(e.message, true);
       } finally {
@@ -1106,8 +1106,29 @@ const ADMIN_HTML = `<!doctype html>
       }
     };
 
-    function insertImageSmartly(textarea, imgMd) {
+    function insertImageSmartly(textarea, imgMd, hintTitle = '') {
       const lines = textarea.value.split(/\\r?\\n/);
+      const keywords = String(hintTitle || '')
+        .replace(/\\([^)]*\\)/g, ' ')
+        .split(/[\\s,·/]+/)
+        .map((w) => w.trim().toLowerCase())
+        .filter((w) => w.length >= 2 && !['공식', '홈페이지', '요금제', '가이드', '소개', '가격', '안내'].includes(w));
+
+      if (keywords.length > 0) {
+        for (let i = 0; i < lines.length; i++) {
+          const t = lines[i].trim();
+          if (t.startsWith('### ') || t.startsWith('## ')) {
+            const lower = t.toLowerCase();
+            if (keywords.some((kw) => lower.includes(kw))) {
+              lines.splice(i + 1, 0, '', imgMd.trim(), '');
+              textarea.value = lines.join('\\n').replace(/\\n{3,}/g, '\\n\\n');
+              updatePreview();
+              return;
+            }
+          }
+        }
+      }
+
       const existingImgs = (textarea.value.match(/!\\[[^\\]]*\\]\\([^)]+\\)/g) || []).length;
 
       if (existingImgs === 0) {
