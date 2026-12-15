@@ -714,7 +714,10 @@ const ADMIN_HTML = `<!doctype html>
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;gap:0.5rem;flex-wrap:wrap;">
             <strong>대기 중인 주제 목록 (topics.json)</strong>
-            <button type="button" class="btn btn-accent" id="suggest-topics-btn">AI로 주제 5개 자동 채우기</button>
+            <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+              <button type="button" class="btn btn-danger" id="clear-pending-topics-btn">대기 중 비우기</button>
+              <button type="button" class="btn btn-accent" id="suggest-topics-btn">AI로 주제 5개 자동 채우기</button>
+            </div>
           </div>
           <div style="display:flex;gap:0.5rem;margin-bottom:1rem;">
             <input type="text" id="new-topic-input" placeholder="새로 예약할 주제를 입력하세요..." />
@@ -722,7 +725,7 @@ const ADMIN_HTML = `<!doctype html>
             <button type="button" class="btn btn-primary" id="add-topic-btn" style="white-space:nowrap;">목록에 추가</button>
           </div>
           <table class="table-list">
-            <thead><tr><th>주제</th><th>카테고리</th><th>상태</th></tr></thead>
+            <thead><tr><th>주제</th><th>카테고리</th><th>상태</th><th style="text-align:right;">삭제</th></tr></thead>
             <tbody id="topics-tbody"></tbody>
           </table>
         </div>
@@ -1073,11 +1076,29 @@ const ADMIN_HTML = `<!doctype html>
 
     async function loadTopics() {
       const topics = await apiJson('/topics');
-      el('topics-tbody').innerHTML = topics.map((t) =>
+      el('topics-tbody').innerHTML = topics.map((t, idx) =>
         '<tr><td>' + escapeHtml(t.topic) + '</td><td>' + escapeHtml(t.category) + '</td>' +
-        '<td><span class="badge ' + (t.status === 'done' ? 'badge-pub' : 'badge-draft') + '">' + (t.status === 'done' ? '작성 완료' : '대기 중') + '</span></td></tr>'
+        '<td><span class="badge ' + (t.status === 'done' ? 'badge-pub' : 'badge-draft') + '">' + (t.status === 'done' ? '작성 완료' : '대기 중') + '</span></td>' +
+        '<td style="text-align:right;"><button class="btn btn-danger" onclick="deleteTopic(' + idx + ')">삭제</button></td></tr>'
       ).join('');
     }
+
+    window.deleteTopic = async (idx) => {
+      try {
+        await apiJson('/topics?index=' + idx, { method: 'DELETE' });
+        await loadTopics();
+        toast('주제가 삭제되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    el('clear-pending-topics-btn').onclick = async () => {
+      if (!confirm('대기 중인 주제를 모두 비울까요? (이미 작성 완료된 기록은 유지됩니다)')) return;
+      try {
+        await apiJson('/topics?mode=pending', { method: 'DELETE' });
+        await loadTopics();
+        toast('대기 중인 주제를 모두 비웠습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
 
     el('add-topic-btn').onclick = async () => {
       const topic = el('new-topic-input').value.trim();
@@ -1292,6 +1313,20 @@ export default {
           const list = f ? JSON.parse(f.content) : [];
           list.push({ topic: body.topic, category: body.category || 'AI 툴', status: 'pending' });
           await ghPutFile('scripts/topics.json', JSON.stringify(list, null, 2) + '\n', 'Add topic', env, f?.sha);
+          return jsonResponse({ ok: true });
+        }
+
+        if (pathname === '/api/admin/topics' && request.method === 'DELETE') {
+          const mode = url.searchParams.get('mode');
+          const idx = Number(url.searchParams.get('index'));
+          const f = await ghGetFile('scripts/topics.json', env);
+          let list = f ? JSON.parse(f.content) : [];
+          if (mode === 'pending') {
+            list = list.filter((t) => t.status !== 'pending');
+          } else if (Number.isInteger(idx) && idx >= 0 && idx < list.length) {
+            list.splice(idx, 1);
+          }
+          await ghPutFile('scripts/topics.json', JSON.stringify(list, null, 2) + '\n', 'Delete topic', env, f?.sha);
           return jsonResponse({ ok: true });
         }
 
