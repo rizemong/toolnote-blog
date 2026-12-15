@@ -5,6 +5,11 @@ const COOKIE_NAME = 'toolnote_admin_session';
 const MEMORY_VOTES = {};
 let MEMORY_INQUIRIES = [];
 
+async function hashPin(pin) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(pin || '')));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function readInquiries(env) {
   if (env.BLOG_KV) {
     const stored = await env.BLOG_KV.get('inquiries', 'json');
@@ -1537,13 +1542,17 @@ export default {
       const name = String(body.name || '').trim().slice(0, 30);
       const contact = String(body.contact || '').trim().slice(0, 80);
       const message = String(body.message || '').trim().slice(0, 1000);
-      if (!name || !message) return jsonResponse({ error: '이름과 내용을 입력해 주세요.' }, 400);
+      const pin = String(body.pin || '');
+      if (!name || !message || pin.length < 4) {
+        return jsonResponse({ error: '이름, 내용, 비밀번호(4자 이상)를 입력해 주세요.' }, 400);
+      }
 
       const list = await readInquiries(env);
       const item = {
         id: String(Date.now()),
         name,
         contact,
+        pinHash: await hashPin(pin),
         message,
         isPrivate: Boolean(body.isPrivate),
         createdAt: new Date().toISOString(),
@@ -1551,6 +1560,22 @@ export default {
       };
       list.unshift(item);
       await writeInquiries(list.slice(0, 200), env);
+      return jsonResponse({ ok: true });
+    }
+
+    if (pathname === '/api/inquiries' && request.method === 'DELETE') {
+      const body = await request.json().catch(() => ({}));
+      const id = String(body.id || '');
+      const pin = String(body.pin || '');
+      if (!id || !pin) return jsonResponse({ error: '비밀번호를 입력해 주세요.' }, 400);
+
+      const list = await readInquiries(env);
+      const target = list.find((it) => it.id === id);
+      if (!target) return jsonResponse({ error: '글을 찾을 수 없습니다.' }, 404);
+      if (!target.pinHash || target.pinHash !== (await hashPin(pin))) {
+        return jsonResponse({ error: '비밀번호가 일치하지 않습니다.' }, 403);
+      }
+      await writeInquiries(list.filter((it) => it.id !== id), env);
       return jsonResponse({ ok: true });
     }
 

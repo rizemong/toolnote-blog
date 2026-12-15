@@ -24,6 +24,11 @@ import { SITE_TITLE } from '../consts';
         </div>
       </div>
 
+      <div class="inquiry-field" style="max-width: 240px;">
+        <label for="inq-pin">삭제용 비밀번호</label>
+        <input type="password" id="inq-pin" placeholder="글 삭제 시 필요 (4자 이상)" required minlength="4" maxlength="30" />
+      </div>
+
       <div class="inquiry-field">
         <label for="inq-msg">문의 및 방명록 내용</label>
         <textarea id="inq-msg" placeholder="궁금한 점이나 요청하고 싶은 주제를 적어주세요." required maxlength="1000"></textarea>
@@ -74,7 +79,10 @@ import { SITE_TITLE } from '../consts';
             <div class="guestbook-item">
               <div class="guestbook-meta">
                 <strong style="color: var(--ink);">${esc(it.name)}</strong>
-                <span>${esc(dateStr)}</span>
+                <div style="display: flex; align-items: center; gap: 0.65rem;">
+                  <span>${esc(dateStr)}</span>
+                  <button type="button" onclick="deleteMyPost('${esc(it.id)}')" style="border:none;background:transparent;color:var(--ink-muted);font-size:0.78rem;cursor:pointer;padding:0;text-decoration:underline;">삭제</button>
+                </div>
               </div>
               <div style="font-size: 0.94rem; white-space: pre-wrap;">${esc(it.message)}</div>
               ${replyHtml}
@@ -85,6 +93,23 @@ import { SITE_TITLE } from '../consts';
         listEl.innerHTML = '<p style="color: var(--ink-muted); font-size: 0.9rem; margin: 0;">아직 등록된 방명록이 없습니다.</p>';
       }
     }
+
+    window.deleteMyPost = async (id) => {
+      const pin = prompt('글 작성 시 입력한 삭제용 비밀번호를 입력하세요.');
+      if (!pin) return;
+      try {
+        const res = await fetch('/api/inquiries', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, pin }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '삭제에 실패했습니다.');
+        loadGuestbook();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -100,6 +125,7 @@ import { SITE_TITLE } from '../consts';
           body: JSON.stringify({
             name: document.getElementById('inq-name').value.trim(),
             contact: document.getElementById('inq-contact').value.trim(),
+            pin: document.getElementById('inq-pin').value,
             message: document.getElementById('inq-msg').value.trim(),
             isPrivate: document.getElementById('inq-private').checked,
           }),
