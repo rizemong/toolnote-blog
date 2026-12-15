@@ -7,54 +7,116 @@ interface Props {
 
 const { title, category, tags = [] } = Astro.props;
 
-const paletteMap: Record<string, { bg: string; accent: string; soft: string }> = {
-  'AI 툴': { bg: '#0f172a', accent: '#38bdf8', soft: 'rgba(56, 189, 248, 0.14)' },
-  '생산성': { bg: '#062019', accent: '#34d399', soft: 'rgba(52, 211, 153, 0.14)' },
-  '업무 자동화': { bg: '#1e130c', accent: '#fb923c', soft: 'rgba(251, 146, 60, 0.14)' },
-  '클라우드 · 호스팅': { bg: '#0c192c', accent: '#60a5fa', soft: 'rgba(96, 165, 250, 0.14)' },
-  '보안 · 네트워크': { bg: '#161128', accent: '#a78bfa', soft: 'rgba(167, 139, 250, 0.14)' },
+const paletteMap: Record<string, { bg: string; bg2: string; accent: string; soft: string }> = {
+  'AI 툴': { bg: '#0b1120', bg2: '#172554', accent: '#38bdf8', soft: 'rgba(56, 189, 248, 0.16)' },
+  '생산성': { bg: '#051b14', bg2: '#064e3b', accent: '#34d399', soft: 'rgba(52, 211, 153, 0.16)' },
+  '업무 자동화': { bg: '#1a1008', bg2: '#431407', accent: '#fb923c', soft: 'rgba(251, 146, 60, 0.16)' },
+  '클라우드 · 호스팅': { bg: '#091526', bg2: '#1e3a5f', accent: '#60a5fa', soft: 'rgba(96, 165, 250, 0.16)' },
+  '보안 · 네트워크': { bg: '#130e24', bg2: '#2e1065', accent: '#a78bfa', soft: 'rgba(167, 139, 250, 0.16)' },
 };
 
 const theme = paletteMap[category] || {
   bg: '#111113',
+  bg2: '#1f2937',
   accent: '#60a5fa',
-  soft: 'rgba(96, 165, 250, 0.14)',
+  soft: 'rgba(96, 165, 250, 0.16)',
 };
+
+// 제목 또는 태그에서 비교 대상 추출 (예: "Zapier vs Make vs n8n", "노션 AI vs 옵시디언")
+const isComparison = /vs|비교|top/i.test(title);
+const stopWords = new Set(['생산성', '업무자동화', 'AI툴', '생산성앱', '비교가이드', '2026생산성', '툴노트', '생산성소프트웨어', '생산성도구', '원화결제', '대학생', '직장인', '소상공인', '1인기업', '무료호스팅', '애드센스', '클라우드백업']);
+const subjectTags = tags.filter((t) => !stopWords.has(t.replace(/\s+/g, ''))).slice(0, 3);
+const nodeLabels = subjectTags.length >= 2 ? subjectTags : [category, '핵심 비교', '실전 가이드'];
 ---
 
 <figure
   class="cover-graphic"
-  style={`--cover-bg: ${theme.bg}; --cover-accent: ${theme.accent}; --cover-soft: ${theme.soft};`}
+  style={`--cover-bg: ${theme.bg}; --cover-bg2: ${theme.bg2}; --cover-accent: ${theme.accent}; --cover-soft: ${theme.soft};`}
   aria-label={`${title} 대표 커버 그래픽`}
 >
   <div class="cover-grid-bg" aria-hidden="true"></div>
-  <svg
-    class="cover-deco-svg"
-    viewBox="0 0 260 180"
-    fill="none"
-    aria-hidden="true"
-  >
-    <circle cx="195" cy="60" r="46" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2" />
-    <circle cx="195" cy="60" r="24" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.2" />
-    <circle cx="195" cy="60" r="5" fill="currentColor" />
-    <path d="M90 128H155L185 88" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="4 4" />
-    <rect x="64" y="114" width="28" height="28" rx="6" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
-  </svg>
+  <div class="cover-glow" aria-hidden="true"></div>
 
-  <div class="cover-top">
-    <span class="cover-brand">TOOLNOTE EDITORIAL</span>
-    <span class="cover-cat">{category}</span>
-  </div>
-
-  <div class="cover-title">{title}</div>
-
-  {
-    tags.length > 0 && (
-      <div class="cover-tags">
-        {tags.slice(0, 4).map((t) => (
-          <span class="cover-tag">#{t}</span>
-        ))}
+  <div class="cover-content-grid">
+    <div class="cover-left">
+      <div class="cover-top">
+        <span class="cover-brand">TOOLNOTE EDITORIAL</span>
+        <span class="cover-cat">{category}</span>
       </div>
-    )
-  }
+
+      <div class="cover-title">{title}</div>
+
+      {
+        tags.length > 0 && (
+          <div class="cover-tags">
+            {tags.slice(0, 4).map((t) => (
+              <span class="cover-tag">#{t}</span>
+            ))}
+          </div>
+        )
+      }
+    </div>
+
+    <div class="cover-visual-panel" aria-hidden="true">
+      {
+        isComparison ? (
+          <div class="cover-compare-diagram">
+            {nodeLabels.map((lbl, idx) => (
+              <>
+                <div class="compare-node-card">
+                  <span class="compare-node-dot" />
+                  <span class="compare-node-text">{lbl}</span>
+                </div>
+                {idx < nodeLabels.length - 1 && <span class="compare-vs">VS</span>}
+              </>
+            ))}
+          </div>
+        ) : category === 'AI 툴' ? (
+          <svg viewBox="0 0 220 150" fill="none" class="cover-rich-svg">
+            <circle cx="45" cy="75" r="14" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" />
+            <circle cx="110" cy="35" r="14" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" />
+            <circle cx="110" cy="115" r="14" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" />
+            <circle cx="175" cy="75" r="18" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.6" />
+            <path d="M58 68L97 42M58 82L97 108M123 42L159 66M123 108L159 84" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.3" stroke-dasharray="3 3" />
+            <circle cx="175" cy="75" r="5" fill="currentColor" />
+          </svg>
+        ) : category === '업무 자동화' ? (
+          <svg viewBox="0 0 220 150" fill="none" class="cover-rich-svg">
+            <rect x="18" y="55" width="46" height="40" rx="8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.4" />
+            <rect x="88" y="25" width="46" height="36" rx="8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.4" />
+            <rect x="88" y="89" width="46" height="36" rx="8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.4" />
+            <rect x="158" y="55" width="46" height="40" rx="8" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.6" />
+            <path d="M64 75H76L88 43M76 75L88 107M134 43L146 75H158M134 107L146 75" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.4" />
+          </svg>
+        ) : category === '클라우드 · 호스팅' ? (
+          <svg viewBox="0 0 220 150" fill="none" class="cover-rich-svg">
+            <rect x="40" y="24" width="140" height="28" rx="7" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.3" />
+            <rect x="40" y="62" width="140" height="28" rx="7" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.3" />
+            <rect x="40" y="100" width="140" height="28" rx="7" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.5" />
+            <circle cx="58" cy="38" r="3.5" fill="currentColor" />
+            <circle cx="58" cy="76" r="3.5" fill="currentColor" />
+            <circle cx="58" cy="114" r="3.5" fill="currentColor" />
+            <line x1="72" y1="38" x2="150" y2="38" stroke="currentColor" stroke-opacity="0.4" stroke-width="2" stroke-linecap="round" />
+            <line x1="72" y1="76" x2="134" y2="76" stroke="currentColor" stroke-opacity="0.4" stroke-width="2" stroke-linecap="round" />
+            <line x1="72" y1="114" x2="162" y2="114" stroke="currentColor" stroke-opacity="0.5" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        ) : category === '보안 · 네트워크' ? (
+          <svg viewBox="0 0 220 150" fill="none" class="cover-rich-svg">
+            <path d="M110 20L162 40V76C162 108 139 128 110 138C81 128 58 108 58 76V40L110 20Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.5" />
+            <path d="M110 38L144 51V75C144 97 129 111 110 118C91 111 76 97 76 75V51L110 38Z" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2" />
+            <path d="M97 77L106 86L125 66" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 220 150" fill="none" class="cover-rich-svg">
+            <rect x="26" y="24" width="76" height="46" rx="8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.3" />
+            <rect x="116" y="24" width="76" height="46" rx="8" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.3" />
+            <rect x="26" y="82" width="166" height="46" rx="8" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.3" />
+            <line x1="40" y1="42" x2="86" y2="42" stroke="currentColor" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" />
+            <line x1="130" y1="42" x2="176" y2="42" stroke="currentColor" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" />
+            <line x1="40" y1="105" x2="145" y2="105" stroke="currentColor" stroke-opacity="0.5" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        )
+      }
+    </div>
+  </div>
 </figure>

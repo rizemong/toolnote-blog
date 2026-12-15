@@ -609,15 +609,10 @@ main {
   position: relative;
   overflow: hidden;
   margin: 0 0 2rem;
-  padding: 2rem 2rem 1.75rem;
-  border-radius: 12px;
-  background: var(--cover-bg, #111113);
+  padding: 2rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--cover-bg, #111113) 0%, var(--cover-bg2, #1f2937) 100%);
   color: #fafaf9;
-  display: flex;
-  flex-direction: column;
-  gap: 1.15rem;
-  min-height: 210px;
-  justify-content: space-between;
 }
 
 .cover-grid-bg {
@@ -625,26 +620,39 @@ main {
   inset: 0;
   background-image: linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-size: 26px 26px;
   pointer-events: none;
 }
 
-.cover-deco-svg {
+.cover-glow {
   position: absolute;
-  right: 1rem;
-  bottom: -0.5rem;
-  width: 240px;
-  height: 165px;
-  color: var(--cover-accent, #60a5fa);
+  right: -40px;
+  top: -40px;
+  width: 260px;
+  height: 260px;
+  background: radial-gradient(circle, var(--cover-soft, rgba(96, 165, 250, 0.16)) 0%, transparent 70%);
   pointer-events: none;
+}
+
+.cover-content-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.cover-left {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
 .cover-top {
-  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .cover-brand {
@@ -658,15 +666,13 @@ main {
   font-size: 0.76rem;
   font-weight: 700;
   color: var(--cover-accent, #60a5fa);
-  background: var(--cover-soft, rgba(96, 165, 250, 0.14));
+  background: var(--cover-soft, rgba(96, 165, 250, 0.16));
   padding: 0.2rem 0.65rem;
   border-radius: 999px;
 }
 
 .cover-title {
-  position: relative;
-  max-width: 82%;
-  font-size: clamp(1.22rem, 2.2vw, 1.55rem);
+  font-size: clamp(1.2rem, 2.1vw, 1.48rem);
   font-weight: 800;
   line-height: 1.36;
   letter-spacing: -0.025em;
@@ -674,7 +680,6 @@ main {
 }
 
 .cover-tags {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
@@ -682,10 +687,77 @@ main {
 
 .cover-tag {
   font-size: 0.74rem;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.72);
   background: rgba(255, 255, 255, 0.08);
   padding: 0.15rem 0.5rem;
   border-radius: 5px;
+}
+
+.cover-visual-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 1rem;
+  min-height: 156px;
+}
+
+.cover-rich-svg {
+  width: 100%;
+  max-width: 210px;
+  height: auto;
+  color: var(--cover-accent, #60a5fa);
+}
+
+.cover-compare-diagram {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.compare-node-card {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 0.45rem 0.75rem;
+}
+
+.compare-node-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--cover-accent, #60a5fa);
+  flex-shrink: 0;
+}
+
+.compare-node-text {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compare-vs {
+  align-self: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--cover-accent, #60a5fa);
+}
+
+@media (max-width: 640px) {
+  .cover-content-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 문의 / 방명록 페이지 */
