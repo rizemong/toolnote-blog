@@ -26,6 +26,24 @@ async function writeInquiries(list, env) {
   }
 }
 
+let MEMORY_STATS = {};
+
+async function readStats(env) {
+  if (env.BLOG_KV) {
+    const stored = await env.BLOG_KV.get('stats', 'json');
+    return stored && typeof stored === 'object' ? stored : {};
+  }
+  return MEMORY_STATS;
+}
+
+async function writeStats(stats, env) {
+  if (env.BLOG_KV) {
+    await env.BLOG_KV.put('stats', JSON.stringify(stats));
+  } else {
+    MEMORY_STATS = stats;
+  }
+}
+
 async function readAllVotes(env) {
   if (env.BLOG_KV) {
     const stored = await env.BLOG_KV.get('votes', 'json');
@@ -739,17 +757,17 @@ const ADMIN_HTML = `<!doctype html>
         </div>
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-label">전체 글</div><div class="stat-val" id="stat-total">0</div></div>
-          <div class="stat-card"><div class="stat-label">발행됨</div><div class="stat-val" id="stat-pub">0</div></div>
-          <div class="stat-card"><div class="stat-label">임시저장</div><div class="stat-val" id="stat-draft">0</div></div>
+          <div class="stat-card"><div class="stat-label">총 조회수</div><div class="stat-val" id="stat-views">0</div></div>
+          <div class="stat-card"><div class="stat-label">검색 유입</div><div class="stat-val" id="stat-search" style="color:var(--accent);">0</div></div>
           <div class="stat-card"><div class="stat-label">광고 상태</div><div class="stat-val" id="stat-ads" style="font-size:1.15rem;margin-top:0.5rem;">숨김</div></div>
         </div>
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-            <strong>최근 글</strong>
+            <strong>인기 글 · 검색 유입 현황</strong>
             <button type="button" class="btn" onclick="switchTab('posts')">전체 글 관리 →</button>
           </div>
           <table class="table-list">
-            <thead><tr><th>제목</th><th>카테고리</th><th>발행일</th><th>상태</th><th></th></tr></thead>
+            <thead><tr><th>제목</th><th>카테고리</th><th>조회수</th><th>검색 유입 (구글·네이버)</th><th></th></tr></thead>
             <tbody id="dash-recent-tbody"></tbody>
           </table>
         </div>
@@ -942,6 +960,7 @@ const ADMIN_HTML = `<!doctype html>
     const API = '/api/admin';
     let posts = [];
     let categories = [];
+    let statsMap = {};
     let currentFile = null;
     let selectedCategory = '전체';
     let searchQuery = '';
@@ -1106,16 +1125,39 @@ const ADMIN_HTML = `<!doctype html>
     };
 
     async function loadPosts() {
-      posts = await apiJson('/posts');
+      const [postList, stats] = await Promise.all([
+        apiJson('/posts'),
+        apiJson('/stats').catch(() => ({})),
+      ]);
+      posts = postList;
+      statsMap = stats || {};
       el('nav-post-count').textContent = posts.length;
       el('stat-total').textContent = posts.length;
-      el('stat-pub').textContent = posts.filter((p) => !p.draft).length;
-      el('stat-draft').textContent = posts.filter((p) => p.draft).length;
-      el('dash-recent-tbody').innerHTML = posts.slice(0, 4).map((p) =>
-        '<tr><td><strong>' + escapeHtml(p.title) + '</strong></td><td>' + escapeHtml(p.category) + '</td><td>' + escapeHtml(p.pubDate) + '</td>' +
-        '<td><span class="badge ' + (p.draft ? 'badge-draft' : 'badge-pub') + '">' + (p.draft ? '임시저장' : '발행됨') + '</span></td>' +
-        '<td style="text-align:right;"><button class="btn" onclick="openEditor(\\'' + escapeHtml(p.file) + '\\')">수정</button></td></tr>'
-      ).join('');
+
+      let totalViews = 0;
+      let totalSearch = 0;
+      for (const p of posts) {
+        const st = statsMap[p.slug] || { views: 0, google: 0, naver: 0, otherSearch: 0 };
+        totalViews += st.views || 0;
+        totalSearch += (st.google || 0) + (st.naver || 0) + (st.otherSearch || 0);
+      }
+      el('stat-views').textContent = totalViews.toLocaleString();
+      el('stat-search').textContent = totalSearch.toLocaleString();
+
+      const ranked = [...posts].sort((a, b) => {
+        const aS = statsMap[a.slug] || {};
+        const bS = statsMap[b.slug] || {};
+        return ((bS.views || 0) - (aS.views || 0));
+      });
+
+      el('dash-recent-tbody').innerHTML = ranked.slice(0, 6).map((p) => {
+        const st = statsMap[p.slug] || { views: 0, google: 0, naver: 0, otherSearch: 0 };
+        const searchSum = (st.google || 0) + (st.naver || 0) + (st.otherSearch || 0);
+        return '<tr><td><strong>' + escapeHtml(p.title) + '</strong></td><td>' + escapeHtml(p.category) + '</td>' +
+          '<td><strong>' + (st.views || 0) + '</strong></td>' +
+          '<td>' + searchSum + ' <span style="font-size:0.78rem;color:var(--muted);">(구글 ' + (st.google || 0) + ' · 네이버 ' + (st.naver || 0) + ')</span></td>' +
+          '<td style="text-align:right;"><button class="btn" onclick="openEditor(\\'' + escapeHtml(p.file) + '\\')">수정</button></td></tr>';
+      }).join('');
       renderSidebarCategories();
       renderPostsTable();
     }
@@ -1550,6 +1592,23 @@ export default {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
+    if (pathname === '/api/track' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const slug = String(body.slug || '').trim();
+      const ref = String(body.referrer || '').toLowerCase();
+      if (!slug) return jsonResponse({ ok: false }, 400);
+
+      const stats = await readStats(env);
+      const cur = stats[slug] || { views: 0, google: 0, naver: 0, otherSearch: 0 };
+      cur.views += 1;
+      if (ref.includes('google.')) cur.google += 1;
+      else if (ref.includes('naver.')) cur.naver += 1;
+      else if (ref.includes('daum.') || ref.includes('bing.') || ref.includes('yahoo.') || ref.includes('duckduckgo.')) cur.otherSearch += 1;
+      stats[slug] = cur;
+      await writeStats(stats, env);
+      return jsonResponse({ ok: true });
+    }
+
     if (pathname === '/api/votes' && request.method === 'GET') {
       const votes = await readAllVotes(env);
       return jsonResponse(votes);
@@ -1680,6 +1739,10 @@ export default {
       }
 
       try {
+        if (pathname === '/api/admin/stats' && request.method === 'GET') {
+          return jsonResponse(await readStats(env));
+        }
+
         if (pathname === '/api/admin/posts' && request.method === 'GET') {
           return jsonResponse(await listBlogPosts(env));
         }

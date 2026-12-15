@@ -260,6 +260,17 @@ if (post.data.faq && post.data.faq.length > 0) {
 
       likeBtn.addEventListener('click', () => sendVote('like'));
       dislikeBtn.addEventListener('click', () => sendVote('dislike'));
+
+      // 조회수 및 검색 유입 경로 기록 (세션당 1회)
+      const trackKey = 'toolnote_viewed_' + slug;
+      if (!sessionStorage.getItem(trackKey)) {
+        sessionStorage.setItem(trackKey, '1');
+        fetch('/api/track', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ slug, referrer: document.referrer || '' }),
+        }).catch(() => {});
+      }
     }
   </script>
 </BaseLayout>
