@@ -92,6 +92,10 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Random natural delay (1-90 min on schedule)
+        if: github.event_name == 'schedule'
+        run: sleep \$(( (RANDOM % 90 + 1) * 60 ))
+
       - name: Generate new article with Gemini
         env:
           GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
