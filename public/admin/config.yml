@@ -1,0 +1,26 @@
+backend:
+  name: github
+  repo: rizemong/toolnote-blog
+  branch: main
+
+media_folder: public/images
+public_folder: /images
+
+collections:
+  - name: blog
+    label: 블로그 글 관리
+    folder: src/content/blog
+    create: true
+    slug: "{{slug}}"
+    fields:
+      - { label: "제목", name: "title", widget: "string" }
+      - { label: "요약 설명 (SEO)", name: "description", widget: "text" }
+      - { label: "발행일", name: "pubDate", widget: "datetime", date_format: "YYYY-MM-DD", time_format: false, format: "YYYY-MM-DD" }
+      - label: "카테고리"
+        name: "category"
+        widget: "select"
+        options: ["AI 툴", "생산성", "업무 자동화", "클라우드 · 호스팅", "보안 · 네트워크"]
+        default: "AI 툴"
+      - { label: "태그", name: "tags", widget: "list", default: ["가이드"] }
+      - { label: "임시저장 (비공개)", name: "draft", widget: "boolean", default: false }
+      - { label: "본문", name: "body", widget: "markdown" }
