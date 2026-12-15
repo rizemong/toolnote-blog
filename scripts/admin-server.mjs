@@ -1071,7 +1071,10 @@ const ADMIN_HTML = `<!doctype html>
       if (Array.isArray(p.sources) && p.sources.length > 0) {
         srcBox.style.display = 'block';
         srcLinks.innerHTML = p.sources.map((s) =>
-          '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" class="btn" style="padding:0.32rem 0.65rem;font-size:0.8rem;">' + escapeHtml(s.title) + ' ↗</a>'
+          '<div style="display:inline-flex;align-items:center;gap:0.25rem;background:#fff;border:1px solid var(--line);border-radius:7px;padding:0.2rem 0.35rem;">' +
+            '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;font-weight:600;color:var(--ink);padding:0.15rem 0.35rem;">' + escapeHtml(s.title) + ' ↗</a>' +
+            '<button type="button" class="btn btn-accent" style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="fetchOgImage(\\'' + escapeHtml(s.url) + '\\', this)">+ 이미지 가져오기</button>' +
+          '</div>'
         ).join('');
       } else {
         srcBox.style.display = 'none';
@@ -1079,6 +1082,28 @@ const ADMIN_HTML = `<!doctype html>
       }
       updatePreview();
       switchTab('editor');
+    };
+
+    window.fetchOgImage = async (pageUrl, btn) => {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '가져오는 중...';
+      try {
+        const res = await fetch('/api/fetch-og-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: pageUrl }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '가져오기 실패');
+        insertImageSmartly(el('f-body'), '![공식 참고 이미지](' + data.url + ')');
+        toast('공식 이미지를 가져와 알맞은 위치에 넣었습니다!');
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     };
 
     function insertImageSmartly(textarea, imgMd) {
@@ -1638,6 +1663,35 @@ const server = http.createServer(async (req, res) => {
       const imgDir = path.join(ROOT_DIR, 'public', 'images');
       await fs.mkdir(imgDir, { recursive: true });
       await fs.writeFile(path.join(imgDir, filename), Buffer.from(String(body.base64 || ''), 'base64'));
+      return sendJson(res, 200, { ok: true, url: `/images/${filename}` });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/fetch-og-image') {
+      const body = await readJsonBody(req);
+      const targetUrl = String(body.url || '').trim();
+      if (!/^https?:\/\//i.test(targetUrl)) return sendJson(res, 400, { error: '올바른 URL이 아닙니다.' });
+
+      const pageRes = await fetch(targetUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ToolNoteBot/1.0)' } });
+      if (!pageRes.ok) return sendJson(res, 400, { error: `페이지를 열 수 없습니다 (${pageRes.status}).` });
+      const html = await pageRes.text();
+
+      const ogMatch =
+        html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i) ||
+        html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+      if (!ogMatch || !ogMatch[1]) {
+        return sendJson(res, 404, { error: '이 페이지에는 공개 대표 이미지가 없습니다.' });
+      }
+
+      const imgUrl = new URL(ogMatch[1].replace(/&amp;/g, '&'), targetUrl).toString();
+      const imgRes = await fetch(imgUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ToolNoteBot/1.0)' } });
+      if (!imgRes.ok) return sendJson(res, 400, { error: '이미지 다운로드가 차단되었습니다.' });
+
+      const ct = (imgRes.headers.get('content-type') || 'image/png').toLowerCase();
+      const ext = ct.includes('jpeg') || ct.includes('jpg') ? 'jpg' : ct.includes('webp') ? 'webp' : 'png';
+      const filename = `og-${Date.now()}.${ext}`;
+      const imgDir = path.join(ROOT_DIR, 'public', 'images');
+      await fs.mkdir(imgDir, { recursive: true });
+      await fs.writeFile(path.join(imgDir, filename), Buffer.from(await imgRes.arrayBuffer()));
       return sendJson(res, 200, { ok: true, url: `/images/${filename}` });
     }
 
