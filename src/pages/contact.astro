@@ -29,6 +29,12 @@ import { SITE_TITLE } from '../consts';
         <input type="password" id="inq-pin" placeholder="글 삭제 시 필요 (4자 이상)" required minlength="4" maxlength="30" />
       </div>
 
+      <!-- 봇 차단용 숨김 필드 (사람에게는 보이지 않음) -->
+      <div style="position:absolute;left:-9999px;opacity:0;height:0;overflow:hidden;" aria-hidden="true">
+        <label for="inq-hp">Website</label>
+        <input type="text" id="inq-hp" tabindex="-1" autocomplete="off" />
+      </div>
+
       <div class="inquiry-field">
         <label for="inq-msg">문의 및 방명록 내용</label>
         <textarea id="inq-msg" placeholder="궁금한 점이나 요청하고 싶은 주제를 적어주세요." required maxlength="1000"></textarea>
@@ -53,6 +59,7 @@ import { SITE_TITLE } from '../consts';
   </article>
 
   <script is:inline>
+    const formLoadedAt = Date.now();
     const form = document.getElementById('inquiry-form');
     const statusEl = document.getElementById('inq-status');
     const listEl = document.getElementById('guestbook-items');
@@ -128,6 +135,8 @@ import { SITE_TITLE } from '../consts';
             pin: document.getElementById('inq-pin').value,
             message: document.getElementById('inq-msg').value.trim(),
             isPrivate: document.getElementById('inq-private').checked,
+            hp: document.getElementById('inq-hp').value,
+            elapsedMs: Date.now() - formLoadedAt,
           }),
         });
         if (!res.ok) throw new Error('등록에 실패했습니다.');

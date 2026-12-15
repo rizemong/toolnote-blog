@@ -1539,12 +1539,35 @@ export default {
 
     if (pathname === '/api/inquiries' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
+
+      // 1) 허니팟(숨김 필드) 또는 2초 미만 초고속 전송 봇 차단
+      if (body.hp || (typeof body.elapsedMs === 'number' && body.elapsedMs < 2000)) {
+        return jsonResponse({ error: '자동 봇 요청으로 판단되어 차단되었습니다.' }, 403);
+      }
+
+      // 2) 동일 IP 단기 도배 차단 (60초 내 2회 제한)
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (env.BLOG_KV && ip !== 'unknown') {
+        const rateKey = `rate_inq_${ip}`;
+        const count = Number((await env.BLOG_KV.get(rateKey)) || 0);
+        if (count >= 2) {
+          return jsonResponse({ error: '잠시 후(1분 뒤)에 다시 작성해 주세요.' }, 429);
+        }
+        await env.BLOG_KV.put(rateKey, String(count + 1), { expirationTtl: 60 });
+      }
+
       const name = String(body.name || '').trim().slice(0, 30);
       const contact = String(body.contact || '').trim().slice(0, 80);
       const message = String(body.message || '').trim().slice(0, 1000);
       const pin = String(body.pin || '');
       if (!name || !message || pin.length < 4) {
         return jsonResponse({ error: '이름, 내용, 비밀번호(4자 이상)를 입력해 주세요.' }, 400);
+      }
+
+      // 3) 광고성 URL 과다 포함 스팸 차단
+      const urlCount = (message.match(/https?:\/\//gi) || []).length;
+      if (urlCount >= 3) {
+        return jsonResponse({ error: '스팸 방지를 위해 링크를 2개 이하로 줄여주세요.' }, 400);
       }
 
       const list = await readInquiries(env);
