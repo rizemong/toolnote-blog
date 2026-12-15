@@ -46,11 +46,17 @@ function parseArgs(argv) {
 }
 
 function sanitizeSlug(raw) {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64) || `post-${Date.now()}`;
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .split('-')
+      .filter(Boolean)
+      .slice(0, 3)
+      .join('-')
+      .slice(0, 32) || `post-${Date.now()}`
+  );
 }
 
 function yamlEscape(str) {
@@ -279,7 +285,7 @@ ${researchBlock}
       responseSchema: {
         type: 'OBJECT',
         properties: {
-          slug: { type: 'STRING', description: 'URL용 영문 kebab-case 슬러그' },
+          slug: { type: 'STRING', description: 'URL용 짧은 영문 2~3단어 kebab-case (예: notion-obsidian, canva-miricanvas)' },
           title: { type: 'STRING', description: 'SEO 최적화된 한국어 제목' },
           description: { type: 'STRING', description: '120~150자 내외의 메타 설명' },
           tags: { type: 'ARRAY', items: { type: 'STRING' } },

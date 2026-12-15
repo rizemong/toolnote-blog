@@ -418,7 +418,7 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
         responseSchema: {
           type: 'OBJECT',
           properties: {
-            slug: { type: 'STRING' },
+            slug: { type: 'STRING', description: 'URL용 짧은 영문 2~3단어 kebab-case (예: notion-obsidian, canva-miricanvas)' },
             title: { type: 'STRING' },
             description: { type: 'STRING' },
             tags: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -456,7 +456,11 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 64) || `post-${Date.now()}`;
+      .split('-')
+      .filter(Boolean)
+      .slice(0, 3)
+      .join('-')
+      .slice(0, 32) || `post-${Date.now()}`;
   const filename = `${slug}.md`;
   const now = new Date();
   const pubDate = now.toISOString().slice(0, 10);
