@@ -1,0 +1,1272 @@
+const REPO_OWNER = 'rizemong';
+const REPO_NAME = 'toolnote-blog';
+const REPO_BRANCH = 'main';
+const COOKIE_NAME = 'toolnote_admin_session';
+
+function toBase64Utf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+function fromBase64Utf8(b64) {
+  const clean = b64.replace(/\s+/g, '');
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function signToken(payload, secret) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  const hex = Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `${payload}.${hex}`;
+}
+
+async function verifyToken(token, secret) {
+  if (!token || !secret) return false;
+  const dot = token.lastIndexOf('.');
+  if (dot === -1) return false;
+  const payload = token.slice(0, dot);
+  const expected = await signToken(payload, secret);
+  if (token.length !== expected.length) return false;
+  const expTs = Number(payload);
+  return Number.isFinite(expTs) && expTs > Date.now() && token === expected;
+}
+
+function getCookie(req, name) {
+  const raw = req.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return '';
+}
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders },
+  });
+}
+
+async function ghFetch(path, env, options = {}) {
+  if (!env.GITHUB_TOKEN) {
+    throw new Error('Cloudflare 설정에 GITHUB_TOKEN이 등록되지 않았습니다.');
+  }
+  const url = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${path}`;
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'ToolNote-Admin-Worker',
+      ...(options.headers || {}),
+    },
+  });
+  return res;
+}
+
+async function ghGetFile(path, env) {
+  const res = await ghFetch(`${path}?ref=${REPO_BRANCH}`, env);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GitHub 조회 오류 (${res.status}): ${await res.text()}`);
+  const data = await res.json();
+  return { sha: data.sha, content: fromBase64Utf8(data.content || '') };
+}
+
+async function ghPutFile(path, content, message, env, sha = undefined) {
+  let targetSha = sha;
+  if (!targetSha) {
+    const existing = await ghGetFile(path, env);
+    if (existing) targetSha = existing.sha;
+  }
+  const body = {
+    message,
+    content: toBase64Utf8(content),
+    branch: REPO_BRANCH,
+  };
+  if (targetSha) body.sha = targetSha;
+
+  const res = await ghFetch(path, env, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`GitHub 저장 오류 (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+async function ghDeleteFile(path, message, env) {
+  const existing = await ghGetFile(path, env);
+  if (!existing) return;
+  const res = await ghFetch(path, env, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, sha: existing.sha, branch: REPO_BRANCH }),
+  });
+  if (!res.ok) throw new Error(`GitHub 삭제 오류 (${res.status}): ${await res.text()}`);
+}
+
+function parseFrontmatter(raw) {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) return { meta: {}, extraYaml: '', body: raw };
+
+  const yamlText = match[1];
+  const body = match[2].trimStart();
+  const meta = {};
+  const extraLines = [];
+
+  const lines = yamlText.split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^(faq|sources):\s*$/.test(line)) {
+      extraLines.push(line);
+      i++;
+      while (i < lines.length && (/^\s+/.test(lines[i]) || lines[i].trim() === '')) {
+        extraLines.push(lines[i]);
+        i++;
+      }
+      continue;
+    }
+    const kv = line.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+    if (kv) {
+      const key = kv[1];
+      let val = kv[2].trim();
+      if (key === 'tags' && val.startsWith('[')) {
+        try {
+          meta.tags = JSON.parse(val);
+        } catch {
+          meta.tags = [];
+        }
+      } else if (key === 'draft') {
+        meta.draft = val === 'true';
+      } else {
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          try {
+            val = JSON.parse(val);
+          } catch {
+            val = val.slice(1, -1);
+          }
+        }
+        meta[key] = val;
+      }
+    }
+    i++;
+  }
+  return { meta, extraYaml: extraLines.join('\n').trim(), body };
+}
+
+function serializeMarkdown({ title, description, pubDate, category, tags, draft, extraYaml, body }) {
+  const lines = [
+    '---',
+    `title: ${JSON.stringify(title || '제목 없음')}`,
+    `description: ${JSON.stringify(description || '')}`,
+    `pubDate: ${pubDate || new Date().toISOString().slice(0, 10)}`,
+    `category: ${JSON.stringify(category || 'AI 툴')}`,
+    `tags: [${(tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
+    `draft: ${draft ? 'true' : 'false'}`,
+  ];
+  if (extraYaml) lines.push(extraYaml);
+  lines.push('---', '', (body || '').trim(), '');
+  return lines.join('\n');
+}
+
+async function listBlogPosts(env) {
+  const res = await ghFetch(`src/content/blog?ref=${REPO_BRANCH}`, env);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`글 목록 조회 실패 (${res.status})`);
+  const items = await res.json();
+  const mdFiles = items.filter((it) => it.type === 'file' && (it.name.endsWith('.md') || it.name.endsWith('.mdx')));
+
+  const posts = await Promise.all(
+    mdFiles.map(async (f) => {
+      const fileData = await ghGetFile(`src/content/blog/${f.name}`, env);
+      const { meta, extraYaml, body } = parseFrontmatter(fileData?.content || '');
+      return {
+        file: f.name,
+        slug: f.name.replace(/\.(md|mdx)$/, ''),
+        title: meta.title || f.name,
+        description: meta.description || '',
+        pubDate: meta.pubDate || '',
+        category: meta.category || 'AI 툴',
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        draft: Boolean(meta.draft),
+        extraYaml,
+        body,
+      };
+    })
+  );
+
+  return posts.sort((a, b) => String(b.pubDate).localeCompare(String(a.pubDate)));
+}
+
+function kstToUtcCron({ days, hour, minute }) {
+  const kstHour = Math.max(0, Math.min(23, Number(hour) || 0));
+  const kstMin = Math.max(0, Math.min(59, Number(minute) || 0));
+  const utcHour = (kstHour - 9 + 24) % 24;
+  const shiftDay = kstHour < 9 ? -1 : 0;
+  const cleanDays = Array.isArray(days) ? days.map(Number).filter((d) => d >= 0 && d <= 6) : [];
+  if (cleanDays.length === 0 || cleanDays.length === 7) return `${kstMin} ${utcHour} * * *`;
+  const utcDays = [...new Set(cleanDays.map((d) => (d + shiftDay + 7) % 7))].sort((a, b) => a - b);
+  return `${kstMin} ${utcHour} * * ${utcDays.join(',')}`;
+}
+
+async function generatePostWithGemini({ topic, category, draft }, env) {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error('Cloudflare 설정에 GEMINI_API_KEY가 등록되지 않았습니다.');
+  }
+
+  let targetTopic = (topic || '').trim();
+  let targetCategory = (category || 'AI 툴').trim();
+  let topicsData = null;
+  let topicIdx = -1;
+
+  if (!targetTopic) {
+    const tFile = await ghGetFile('scripts/topics.json', env);
+    topicsData = tFile ? JSON.parse(tFile.content) : [];
+    topicIdx = topicsData.findIndex((t) => t.status === 'pending');
+    if (topicIdx === -1) {
+      throw new Error('대기 중인 주제가 없습니다. 주제를 직접 입력하거나 대기 목록에 추가해 주세요.');
+    }
+    targetTopic = topicsData[topicIdx].topic;
+    targetCategory = topicsData[topicIdx].category || targetCategory;
+  }
+
+  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+
+  const prompt = `당신은 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 시니어 에디터입니다.
+구글 애드센스 승인과 검색 상위 노출(SEO)을 목표로, 독자가 끝까지 읽고 실질적인 도움을 얻는 장문 고품질 아티클을 작성하세요.
+
+주제: ${targetTopic}
+카테고리: ${targetCategory}
+
+작성 규칙:
+1. 분량: 본문(body)은 한국어 공백 포함 3,000자 ~ 4,200자 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요.
+2. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
+   - 도입부: 독자가 겪는 현실적인 고민 공감 + 핵심 결론
+   - 한눈에 보는 핵심 비교표: Markdown 표(| 항목 | ... |)에 요금, 무료 한도, 주요 특징, 추천 대상 포함
+   - 서비스/도구별 상세 분석: 강점, 아쉬운 점, 실무 활용 예시
+   - 상황별 추천 가이드 & 도입 전 체크리스트
+3. FAQ: 검색자가 궁금해할 질문과 답변 4개를 faq 배열에 작성하세요.
+4. 출처: 확실한 공식 홈페이지/요금제 URL 2~4개를 sources 배열에 작성하세요.`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.65,
+        maxOutputTokens: 16384,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            slug: { type: 'STRING' },
+            title: { type: 'STRING' },
+            description: { type: 'STRING' },
+            tags: { type: 'ARRAY', items: { type: 'STRING' } },
+            faq: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: { question: { type: 'STRING' }, answer: { type: 'STRING' } },
+                required: ['question', 'answer'],
+              },
+            },
+            sources: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: { title: { type: 'STRING' }, url: { type: 'STRING' } },
+                required: ['title', 'url'],
+              },
+            },
+            body: { type: 'STRING' },
+          },
+          required: ['slug', 'title', 'description', 'tags', 'faq', 'sources', 'body'],
+        },
+      },
+    }),
+  });
+
+  if (!res.ok) throw new Error(`Gemini API 오류 (${res.status}): ${await res.text()}`);
+  const data = await res.json();
+  const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawJson) throw new Error('AI 응답에서 본문을 찾을 수 없습니다.');
+
+  const parsed = JSON.parse(rawJson);
+  const slug =
+    String(parsed.slug || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || `post-${Date.now()}`;
+  const filename = `${slug}.md`;
+  const pubDate = new Date().toISOString().slice(0, 10);
+
+  const mdLines = [
+    '---',
+    `title: ${JSON.stringify(parsed.title)}`,
+    `description: ${JSON.stringify(parsed.description)}`,
+    `pubDate: ${pubDate}`,
+    `category: ${JSON.stringify(targetCategory)}`,
+    `tags: [${(parsed.tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
+    `draft: ${draft ? 'true' : 'false'}`,
+  ];
+  if (Array.isArray(parsed.faq) && parsed.faq.length > 0) {
+    mdLines.push('faq:');
+    for (const q of parsed.faq) {
+      mdLines.push(`  - question: ${JSON.stringify(q.question)}`);
+      mdLines.push(`    answer: ${JSON.stringify(q.answer)}`);
+    }
+  }
+  if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
+    mdLines.push('sources:');
+    for (const s of parsed.sources) {
+      mdLines.push(`  - title: ${JSON.stringify(s.title)}`);
+      mdLines.push(`    url: ${JSON.stringify(s.url)}`);
+    }
+  }
+  mdLines.push('---', '', String(parsed.body || '').trim(), '');
+
+  await ghPutFile(`src/content/blog/${filename}`, mdLines.join('\n'), `AI: generate ${filename}`, env);
+
+  if (topicsData && topicIdx !== -1) {
+    topicsData[topicIdx].status = 'done';
+    topicsData[topicIdx].generatedFile = filename;
+    topicsData[topicIdx].generatedAt = pubDate;
+    await ghPutFile('scripts/topics.json', JSON.stringify(topicsData, null, 2) + '\n', `Update topics queue`, env);
+  }
+
+  return { ok: true, file: filename };
+}
+
+const LOGIN_HTML = (hasPassword) => `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>툴노트 (ToolNote) 관리자 로그인</title>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f7f7f5;
+      font-family: 'Pretendard Variable', Pretendard, sans-serif; color: #111113; padding: 1.5rem; }
+    .box { width: 100%; max-width: 400px; background: #fff; border: 1px solid #e4e4e7; border-radius: 14px; padding: 2rem; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.03em; }
+    p { margin: 0 0 1.25rem; font-size: 0.9rem; color: #71717a; line-height: 1.6; }
+    input { width: 100%; box-sizing: border-box; border: 1px solid #e4e4e7; border-radius: 8px;
+      padding: 0.65rem 0.85rem; font-size: 0.95rem; font-family: inherit; margin-bottom: 0.85rem; }
+    button { width: 100%; border: none; background: #111113; color: #fff; border-radius: 8px;
+      padding: 0.7rem; font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+    .err { color: #dc2626; font-size: 0.85rem; margin-top: 0.75rem; min-height: 1.2em; }
+    .setup { background: #f4f4f2; padding: 1rem; border-radius: 8px; font-size: 0.85rem; color: #3f3f46; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>TOOLNOTE. 관리자 센터</h1>
+    ${
+      hasPassword
+        ? `<p>관리자 비밀번호를 입력해 로그인하세요.</p>
+           <form id="login-form">
+             <input type="password" id="pw" placeholder="비밀번호 입력" required autofocus />
+             <button type="submit">로그인</button>
+             <div class="err" id="err"></div>
+           </form>
+           <script>
+             document.getElementById('login-form').onsubmit = async (e) => {
+               e.preventDefault();
+               const res = await fetch('/api/admin/login', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ password: document.getElementById('pw').value })
+               });
+               if (res.ok) location.reload();
+               else document.getElementById('err').textContent = '비밀번호가 올바르지 않습니다.';
+             };
+           </script>`
+        : `<div class="setup">
+             <strong>초기 설정이 필요합니다.</strong><br/>
+             Cloudflare Workers 대시보드 → <b>Settings → Variables and Secrets</b>에서 아래 3가지 Secret을 등록해 주세요:<br/>
+             • <code>ADMIN_PASSWORD</code> (원하는 비밀번호)<br/>
+             • <code>GITHUB_TOKEN</code> (GitHub 토큰)<br/>
+             • <code>GEMINI_API_KEY</code> (Gemini API 키)
+           </div>`
+    }
+  </div>
+</body>
+</html>`;
+
+const ADMIN_HTML = `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>툴노트 (ToolNote) 관리자</title>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <style>
+    :root {
+      --bg: #f7f7f5; --surface: #ffffff; --ink: #111113; --muted: #71717a;
+      --line: #e4e4e7; --accent: #0055ff; --danger: #dc2626; --ok: #16a34a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Pretendard Variable', Pretendard, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; }
+    header { background: var(--surface); border-bottom: 1px solid var(--line); padding: 0 1.5rem; height: 60px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 20; }
+    .brand { font-weight: 800; font-size: 1rem; letter-spacing: -0.03em; }
+    .brand span { color: var(--muted); font-weight: 500; font-size: 0.85rem; margin-left: 0.4rem; }
+    .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 60px); }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--line); padding: 1.25rem 0.9rem; display: flex; flex-direction: column; gap: 0.35rem; }
+    .nav-label { font-size: 0.72rem; font-weight: 700; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.5rem 0.75rem 0.25rem; }
+    .nav-btn { width: 100%; height: 40px; text-align: left; appearance: none; border: none; background: transparent; color: #3f3f46; font-family: inherit; font-size: 0.9rem; font-weight: 600; padding: 0 0.85rem; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; white-space: nowrap; }
+    .nav-btn:hover { background: #f4f4f2; color: var(--ink); }
+    .nav-btn.active { background: var(--ink); color: #ffffff; }
+    .nav-pill { font-size: 0.74rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: rgba(113, 113, 122, 0.14); color: inherit; }
+    .sub-nav { display: none; flex-direction: column; gap: 0.2rem; padding: 0.2rem 0 0.4rem 0.75rem; border-left: 1px solid var(--line); margin-left: 0.85rem; }
+    .sub-nav.open { display: flex; }
+    .sub-nav-btn { width: 100%; height: 32px; text-align: left; appearance: none; border: none; background: transparent; color: #52525b; font-family: inherit; font-size: 0.83rem; font-weight: 500; padding: 0 0.65rem; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; white-space: nowrap; }
+    .sub-nav-btn:hover { background: #f4f4f2; color: var(--ink); }
+    .sub-nav-btn.active { background: #eff6ff; color: var(--accent); font-weight: 700; }
+    .search-bar { display: flex; align-items: center; gap: 0.65rem; margin-bottom: 1rem; }
+    .search-input { max-width: 360px; }
+    .main { padding: 2rem 2.5rem; max-width: 1080px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+    .page-title { margin: 0; font-size: 1.4rem; font-weight: 800; letter-spacing: -0.025em; }
+    .btn { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-family: inherit; font-size: 0.86rem; font-weight: 600; padding: 0.5rem 0.95rem; border-radius: 8px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 0.35rem; }
+    .btn:hover { border-color: #a1a1aa; }
+    .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .btn-primary:hover { background: #27272a; }
+    .btn-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-accent:hover { background: #0044cc; }
+    .btn-danger { color: var(--danger); border-color: #fecaca; }
+    .btn-danger:hover { background: #fef2f2; }
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.75rem; }
+    .stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.15rem 1.25rem; }
+    .stat-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .stat-val { font-size: 1.55rem; font-weight: 800; margin-top: 0.25rem; letter-spacing: -0.02em; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.25rem; }
+    .table-list { width: 100%; border-collapse: collapse; }
+    .table-list th, .table-list td { text-align: left; padding: 0.85rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+    .table-list th { font-size: 0.78rem; color: var(--muted); font-weight: 700; }
+    .table-list tr:last-child td { border-bottom: none; }
+    .badge { display: inline-block; font-size: 0.74rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; }
+    .badge-pub { background: #dcfce7; color: #15803d; }
+    .badge-draft { background: #fef3c7; color: #b45309; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; align-items: start; }
+    .field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
+    label { font-size: 0.82rem; font-weight: 700; color: #3f3f46; }
+    input[type="text"], input[type="date"], select, textarea { width: 100%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-family: inherit; font-size: 0.94rem; padding: 0.6rem 0.75rem; border-radius: 8px; }
+    .editor-split { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: stretch; }
+    .editor-split.edit-only { grid-template-columns: 1fr; }
+    .editor-split.edit-only .preview-pane { display: none; }
+    textarea.body-editor { min-height: 460px; font-family: 'Pretendard Variable', monospace; line-height: 1.7; resize: vertical; }
+    .preview-pane { border: 1px solid var(--line); background: #fafaf9; border-radius: 8px; padding: 1.15rem 1.35rem; min-height: 460px; max-height: 640px; overflow-y: auto; font-size: 0.94rem; line-height: 1.75; color: #3f3f46; }
+    .preview-pane h2 { font-size: 1.25rem; color: var(--ink); margin: 1.25rem 0 0.5rem; }
+    .preview-pane h3 { font-size: 1.06rem; color: var(--ink); margin: 1rem 0 0.4rem; }
+    .preview-pane table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.85rem; }
+    .preview-pane th, .preview-pane td { border-bottom: 1px solid var(--line); padding: 0.5rem; text-align: left; }
+    .preview-pane th { border-top: 1.5px solid var(--ink); font-weight: 700; color: var(--ink); }
+    .preview-pane blockquote { margin: 0.85rem 0; padding-left: 0.9rem; border-left: 2px solid var(--ink); }
+    .day-pills { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .day-pill { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer; user-select: none; background: var(--surface); color: var(--ink); }
+    .day-pill.selected { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--ink); color: #fff; padding: 0.75rem 1.15rem; border-radius: 10px; font-size: 0.88rem; font-weight: 600; display: none; z-index: 50; box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
+    .toast.show { display: block; }
+    @media (max-width: 860px) { .editor-split { grid-template-columns: 1fr; } }
+    @media (max-width: 680px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: none; border-bottom: 1px solid var(--line); padding: 0.75rem 1rem; }
+      .nav-label, .sub-nav { display: none !important; }
+      .nav-btn { width: auto; height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .field-grid { grid-template-columns: 1fr; }
+      .main { padding: 1.25rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">TOOLNOTE. <span>관리자 센터</span></div>
+    <div style="display:flex;gap:0.65rem;">
+      <button type="button" class="btn btn-accent" id="quick-ai-btn">AI 글 생성</button>
+      <a href="/" target="_blank" class="btn">블로그 보기 ↗</a>
+      <button type="button" class="btn" id="logout-btn">로그아웃</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="nav-label">메뉴</div>
+      <button type="button" class="nav-btn active" data-tab="dashboard">대시보드</button>
+      <button type="button" class="nav-btn" data-tab="posts" id="nav-posts-btn">
+        <span>글 관리</span>
+        <span class="nav-pill" id="nav-post-count">0</span>
+      </button>
+      <div class="sub-nav" id="sidebar-cat-list"></div>
+      <button type="button" class="nav-btn" data-tab="ai">AI 자동 작성</button>
+      <button type="button" class="nav-btn" data-tab="categories">카테고리 관리</button>
+      <div class="nav-label">운영 · 설정</div>
+      <button type="button" class="nav-btn" data-tab="deploy">자동 예약 설정</button>
+      <button type="button" class="nav-btn" data-tab="ads">
+        <span>광고 (AdSense)</span>
+        <span class="nav-pill" id="nav-ads-badge">숨김</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings">블로그 설정</button>
+    </aside>
+
+    <main class="main">
+      <section class="panel active" id="panel-dashboard">
+        <div class="page-head">
+          <h1 class="page-title">대시보드</h1>
+          <div style="display:flex;gap:0.5rem;">
+            <button type="button" class="btn btn-primary" id="dash-new-post">+ 직접 새 글 쓰기</button>
+            <button type="button" class="btn btn-accent" id="dash-go-ai">AI로 글 쓰기</button>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-label">전체 글</div><div class="stat-val" id="stat-total">0</div></div>
+          <div class="stat-card"><div class="stat-label">발행됨</div><div class="stat-val" id="stat-pub">0</div></div>
+          <div class="stat-card"><div class="stat-label">임시저장</div><div class="stat-val" id="stat-draft">0</div></div>
+          <div class="stat-card"><div class="stat-label">광고 상태</div><div class="stat-val" id="stat-ads" style="font-size:1.15rem;margin-top:0.5rem;">숨김</div></div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+            <strong>최근 글</strong>
+            <button type="button" class="btn" onclick="switchTab('posts')">전체 글 관리 →</button>
+          </div>
+          <table class="table-list">
+            <thead><tr><th>제목</th><th>카테고리</th><th>발행일</th><th>상태</th><th></th></tr></thead>
+            <tbody id="dash-recent-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-posts">
+        <div class="page-head">
+          <h1 class="page-title" id="posts-page-title">글 관리</h1>
+          <button type="button" class="btn btn-primary" id="posts-new-btn">+ 직접 새 글 쓰기</button>
+        </div>
+        <div class="search-bar">
+          <input type="text" id="posts-search" class="search-input" placeholder="글 제목 또는 내용으로 검색..." />
+          <span style="font-size:0.84rem;color:var(--muted);" id="posts-filter-count"></span>
+        </div>
+        <div class="card" style="padding:0.5rem 1.25rem;">
+          <table class="table-list">
+            <thead><tr><th>제목</th><th>카테고리</th><th>발행일</th><th>상태</th><th style="text-align:right;">작업</th></tr></thead>
+            <tbody id="posts-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-editor">
+        <div class="page-head">
+          <div style="display:flex;align-items:center;gap:0.75rem;">
+            <button type="button" class="btn" onclick="switchTab('posts')">← 목록으로</button>
+            <h1 class="page-title" style="font-size:1.2rem;">글 수정</h1>
+          </div>
+          <div style="display:flex;gap:0.5rem;">
+            <button type="button" class="btn" id="toggle-preview-btn">미리보기 켜기/끄기</button>
+            <button type="button" class="btn btn-danger" id="delete-btn">삭제</button>
+            <button type="button" class="btn btn-primary" id="save-btn">저장 및 발행 (Ctrl+S)</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="field"><label for="f-title">제목</label><input type="text" id="f-title" /></div>
+          <div class="field"><label for="f-desc">요약 설명 (검색엔진 표시용)</label><input type="text" id="f-desc" /></div>
+          <div class="field-grid">
+            <div class="field"><label for="f-category">카테고리</label><select id="f-category"></select></div>
+            <div class="field"><label for="f-date">발행일</label><input type="date" id="f-date" /></div>
+          </div>
+          <div class="field-grid">
+            <div class="field"><label for="f-tags">태그 (쉼표로 구분)</label><input type="text" id="f-tags" /></div>
+            <div class="field" style="justify-content:center;">
+              <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;margin-top:1rem;">
+                <input type="checkbox" id="f-draft" /> 임시저장 (블로그에 숨기기)
+              </label>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:0.25rem;">
+              <label for="f-body">본문 (Markdown)</label>
+              <span style="font-size:0.78rem;color:var(--muted);">저장 시 약 1분 내 실제 블로그에 자동 반영됩니다</span>
+            </div>
+            <div class="editor-split" id="editor-split">
+              <textarea id="f-body" class="body-editor"></textarea>
+              <div class="preview-pane" id="f-preview"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-ai">
+        <div class="page-head"><h1 class="page-title">AI 자동 작성</h1></div>
+        <div class="card">
+          <div class="field-grid">
+            <div class="field"><label for="ai-topic">작성할 주제</label><input type="text" id="ai-topic" placeholder="비워두면 대기 목록에서 자동 선택" /></div>
+            <div class="field"><label for="ai-category">카테고리</label><select id="ai-category"></select></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <label style="display:flex;align-items:center;gap:0.45rem;font-weight:500;cursor:pointer;">
+              <input type="checkbox" id="ai-draft" /> 임시저장(비공개) 상태로 생성
+            </label>
+            <button type="button" class="btn btn-accent" id="run-ai-btn">AI로 새 글 생성하기</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="margin-bottom:0.85rem;"><strong>대기 중인 주제 목록 (topics.json)</strong></div>
+          <div style="display:flex;gap:0.5rem;margin-bottom:1rem;">
+            <input type="text" id="new-topic-input" placeholder="새로 예약할 주제를 입력하세요..." />
+            <select id="new-topic-cat" style="max-width:170px;"></select>
+            <button type="button" class="btn btn-primary" id="add-topic-btn" style="white-space:nowrap;">목록에 추가</button>
+          </div>
+          <table class="table-list">
+            <thead><tr><th>주제</th><th>카테고리</th><th>상태</th></tr></thead>
+            <tbody id="topics-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-categories">
+        <div class="page-head"><h1 class="page-title">카테고리 관리</h1></div>
+        <div class="card">
+          <p style="margin-top:0;color:var(--muted);font-size:0.9rem;">등록된 카테고리가 글 수정 및 AI 자동 작성 드롭다운 목록에 나타납니다.</p>
+          <div style="display:flex;gap:0.5rem;margin-bottom:1.25rem;max-width:440px;">
+            <input type="text" id="new-cat-name" placeholder="새 카테고리 이름 (예: 디자인 툴)" />
+            <button type="button" class="btn btn-primary" id="add-cat-btn" style="white-space:nowrap;">추가</button>
+          </div>
+          <table class="table-list">
+            <thead><tr><th>카테고리 이름</th><th style="text-align:right;">삭제</th></tr></thead>
+            <tbody id="cat-manage-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-deploy">
+        <div class="page-head"><h1 class="page-title">자동 예약 설정</h1></div>
+        <div class="card">
+          <strong style="font-size:1.05rem;">자동 예약 작성 스케줄 (GitHub Actions)</strong>
+          <p style="margin:0.35rem 0 1rem;color:var(--muted);font-size:0.9rem;">
+            설정한 요일과 시간마다 GitHub가 자동으로 새 글을 작성해 블로그에 올립니다. (저장 시 약 1분 내 반영)
+          </p>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+              <input type="checkbox" id="schedule-enabled" checked /> 자동 예약 작성 활성화
+            </label>
+          </div>
+          <div id="schedule-controls">
+            <div class="field">
+              <label>실행 요일 (복수 선택 가능)</label>
+              <div class="day-pills" id="day-pills">
+                <button type="button" class="day-pill" data-day="1">월</button>
+                <button type="button" class="day-pill" data-day="2">화</button>
+                <button type="button" class="day-pill" data-day="3">수</button>
+                <button type="button" class="day-pill" data-day="4">목</button>
+                <button type="button" class="day-pill" data-day="5">금</button>
+                <button type="button" class="day-pill" data-day="6">토</button>
+                <button type="button" class="day-pill" data-day="0">일</button>
+              </div>
+            </div>
+            <div class="field-grid" style="max-width:340px;">
+              <div class="field" style="margin-bottom:0;"><label for="schedule-hour">실행 시간 (한국시간)</label><select id="schedule-hour"></select></div>
+              <div class="field" style="margin-bottom:0;"><label for="schedule-minute">분</label><select id="schedule-minute"><option value="0">00분</option><option value="30">30분</option></select></div>
+            </div>
+          </div>
+          <p id="schedule-summary" style="margin:1rem 0;font-size:0.88rem;font-weight:600;color:var(--accent);"></p>
+          <button type="button" class="btn btn-primary" id="save-schedule-btn">예약 설정 저장</button>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-ads">
+        <div class="page-head"><h1 class="page-title">광고 (Google AdSense) 설정</h1></div>
+        <div class="card">
+          <p style="margin-top:0;color:var(--muted);font-size:0.92rem;">
+            승인 전에는 <strong>숨김</strong> 상태로 두세요. 승인 후 발급받은 ID를 입력하고 저장하면 약 1분 뒤 실제 블로그에 광고가 표시됩니다.
+          </p>
+          <div class="field"><label for="ads-id">애드센스 퍼블리셔 ID (예: ca-pub-1234567890123456)</label><input type="text" id="ads-id" placeholder="ca-pub-..." /></div>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+              <input type="checkbox" id="ads-enabled" /> 블로그에 광고 표시하기 (체크 해제 시 완전 숨김)
+            </label>
+          </div>
+          <button type="button" class="btn btn-primary" id="save-ads-btn">광고 설정 저장</button>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-settings">
+        <div class="page-head"><h1 class="page-title">블로그 기본 설정</h1></div>
+        <div class="card">
+          <div class="field"><label for="site-title">블로그 이름</label><input type="text" id="site-title" /></div>
+          <div class="field"><label for="site-desc">블로그 한 줄 소개</label><input type="text" id="site-desc" /></div>
+          <div class="field"><label for="site-author">작성자 이름</label><input type="text" id="site-author" /></div>
+          <button type="button" class="btn btn-primary" id="save-site-btn">설정 저장</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const API = '/api/admin';
+    let posts = [];
+    let categories = [];
+    let currentFile = null;
+    let selectedCategory = '전체';
+    let searchQuery = '';
+    const el = (id) => document.getElementById(id);
+
+    function toast(msg, isErr = false) {
+      const t = el('toast');
+      t.textContent = msg;
+      t.style.background = isErr ? '#dc2626' : '#111113';
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderMarkdownPreview(md) {
+      const lines = String(md || '').split(/\\r?\\n/);
+      let html = '', inUl = false, inTable = false;
+      const inlineFmt = (s) => escapeHtml(s)
+        .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')
+        .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
+        .replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, '<a href="$2" target="_blank">$1</a>');
+      const closeLists = () => {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (inTable) { html += '</tbody></table>'; inTable = false; }
+      };
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) { closeLists(); continue; }
+        if (line.startsWith('|') && line.endsWith('|')) {
+          if (inUl) { html += '</ul>'; inUl = false; }
+          const cells = line.slice(1, -1).split('|').map((c) => c.trim());
+          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+          if (!inTable) {
+            html += '<table><thead><tr>' + cells.map((c) => '<th>' + inlineFmt(c) + '</th>').join('') + '</tr></thead><tbody>';
+            inTable = true;
+          } else {
+            html += '<tr>' + cells.map((c) => '<td>' + inlineFmt(c) + '</td>').join('') + '</tr>';
+          }
+          continue;
+        }
+        if (inTable) { html += '</tbody></table>'; inTable = false; }
+        if (line.startsWith('### ')) { closeLists(); html += '<h3>' + inlineFmt(line.slice(4)) + '</h3>'; continue; }
+        if (line.startsWith('## ')) { closeLists(); html += '<h2>' + inlineFmt(line.slice(3)) + '</h2>'; continue; }
+        if (line.startsWith('> ')) { closeLists(); html += '<blockquote>' + inlineFmt(line.slice(2)) + '</blockquote>'; continue; }
+        if (/^[-*]\\s+/.test(line) || /^\\d+\\.\\s+/.test(line)) {
+          if (!inUl) { html += '<ul>'; inUl = true; }
+          html += '<li>' + inlineFmt(line.replace(/^([-*]|\\d+\\.)\\s+/, '')) + '</li>';
+          continue;
+        }
+        closeLists();
+        html += '<p>' + inlineFmt(line) + '</p>';
+      }
+      closeLists();
+      return html;
+    }
+
+    function updatePreview() { el('f-preview').innerHTML = renderMarkdownPreview(el('f-body').value); }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.nav-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-tab') === tab || (tab === 'editor' && b.getAttribute('data-tab') === 'posts'));
+      });
+      document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+      const target = el('panel-' + tab);
+      if (target) target.classList.add('active');
+      if (tab === 'posts' || tab === 'editor') el('sidebar-cat-list').classList.add('open');
+      if (tab === 'deploy') loadSchedule();
+    }
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.getAttribute('data-tab');
+        if (tab === 'posts') {
+          if (el('panel-posts').classList.contains('active')) { el('sidebar-cat-list').classList.toggle('open'); return; }
+          selectedCategory = '전체';
+          renderSidebarCategories();
+          renderPostsTable();
+        }
+        switchTab(tab);
+      });
+    });
+
+    function renderSidebarCategories() {
+      const counts = new Map();
+      for (const p of posts) { const c = p.category || '기타'; counts.set(c, (counts.get(c) || 0) + 1); }
+      const list = [['전체', posts.length], ...counts.entries()];
+      el('sidebar-cat-list').innerHTML = list.map(([cat, cnt]) =>
+        '<button type="button" class="sub-nav-btn ' + (selectedCategory === cat ? 'active' : '') + '" data-cat="' + escapeHtml(cat) + '">' +
+        '<span>' + escapeHtml(cat) + '</span><span style="font-size:0.74rem;opacity:0.75;">' + cnt + '</span></button>'
+      ).join('');
+      el('sidebar-cat-list').querySelectorAll('.sub-nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedCategory = btn.getAttribute('data-cat');
+          renderSidebarCategories();
+          renderPostsTable();
+          switchTab('posts');
+        });
+      });
+    }
+
+    function renderPostsTable() {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = posts.filter((p) => {
+        if (selectedCategory !== '전체' && p.category !== selectedCategory) return false;
+        if (!q) return true;
+        return (p.title || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q) || (p.body || '').toLowerCase().includes(q);
+      });
+      el('posts-page-title').textContent = selectedCategory === '전체' ? '글 관리' : '글 관리 · ' + selectedCategory;
+      el('posts-filter-count').textContent = filtered.length + '개의 글';
+      if (filtered.length === 0) {
+        el('posts-tbody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:2rem;">검색 결과가 없습니다.</td></tr>';
+        return;
+      }
+      el('posts-tbody').innerHTML = filtered.map((p) =>
+        '<tr><td><strong>' + escapeHtml(p.title) + '</strong></td><td>' + escapeHtml(p.category) + '</td><td>' + escapeHtml(p.pubDate) + '</td>' +
+        '<td><span class="badge ' + (p.draft ? 'badge-draft' : 'badge-pub') + '">' + (p.draft ? '임시저장' : '발행됨') + '</span></td>' +
+        '<td style="text-align:right;white-space:nowrap;"><button class="btn" onclick="openEditor(\\'' + escapeHtml(p.file) + '\\')">수정</button> ' +
+        '<button class="btn btn-danger" onclick="deletePost(\\'' + escapeHtml(p.file) + '\\')">삭제</button></td></tr>'
+      ).join('');
+    }
+
+    async function apiJson(url, opts) {
+      const res = await fetch(API + url, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '요청 실패');
+      return data;
+    }
+
+    async function loadCategories() {
+      categories = await apiJson('/categories');
+      const optsHtml = categories.map((c) => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>').join('');
+      el('f-category').innerHTML = optsHtml;
+      el('ai-category').innerHTML = optsHtml;
+      el('new-topic-cat').innerHTML = optsHtml;
+      el('cat-manage-tbody').innerHTML = categories.map((c) =>
+        '<tr><td><strong>' + escapeHtml(c) + '</strong></td><td style="text-align:right;"><button class="btn btn-danger" onclick="deleteCategory(\\'' + escapeHtml(c) + '\\')">삭제</button></td></tr>'
+      ).join('');
+    }
+
+    el('add-cat-btn').onclick = async () => {
+      const name = el('new-cat-name').value.trim();
+      if (!name) return;
+      try {
+        await apiJson('/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+        el('new-cat-name').value = '';
+        await loadCategories();
+        toast('카테고리가 추가되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    window.deleteCategory = async (name) => {
+      if (!confirm('"' + name + '" 카테고리를 삭제할까요?')) return;
+      try {
+        await apiJson('/categories?name=' + encodeURIComponent(name), { method: 'DELETE' });
+        await loadCategories();
+        toast('카테고리가 삭제되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    async function loadPosts() {
+      posts = await apiJson('/posts');
+      el('nav-post-count').textContent = posts.length;
+      el('stat-total').textContent = posts.length;
+      el('stat-pub').textContent = posts.filter((p) => !p.draft).length;
+      el('stat-draft').textContent = posts.filter((p) => p.draft).length;
+      el('dash-recent-tbody').innerHTML = posts.slice(0, 4).map((p) =>
+        '<tr><td><strong>' + escapeHtml(p.title) + '</strong></td><td>' + escapeHtml(p.category) + '</td><td>' + escapeHtml(p.pubDate) + '</td>' +
+        '<td><span class="badge ' + (p.draft ? 'badge-draft' : 'badge-pub') + '">' + (p.draft ? '임시저장' : '발행됨') + '</span></td>' +
+        '<td style="text-align:right;"><button class="btn" onclick="openEditor(\\'' + escapeHtml(p.file) + '\\')">수정</button></td></tr>'
+      ).join('');
+      renderSidebarCategories();
+      renderPostsTable();
+    }
+
+    el('posts-search').addEventListener('input', (e) => { searchQuery = e.target.value; renderPostsTable(); });
+
+    window.openEditor = (file) => {
+      const p = posts.find((x) => x.file === file);
+      if (!p) return;
+      currentFile = p.file;
+      el('f-title').value = p.title;
+      el('f-desc').value = p.description;
+      const catSelect = el('f-category');
+      if (p.category && !Array.from(catSelect.options).some((o) => o.value === p.category)) {
+        const opt = document.createElement('option'); opt.value = p.category; opt.textContent = p.category; catSelect.appendChild(opt);
+      }
+      catSelect.value = p.category;
+      el('f-date').value = p.pubDate;
+      el('f-tags').value = (p.tags || []).join(', ');
+      el('f-draft').checked = p.draft;
+      el('f-body').value = p.body;
+      updatePreview();
+      switchTab('editor');
+    };
+
+    el('f-body').addEventListener('input', updatePreview);
+    el('toggle-preview-btn').onclick = () => el('editor-split').classList.toggle('edit-only');
+
+    window.deletePost = async (file) => {
+      if (!confirm('정말 이 글을 삭제할까요?')) return;
+      try {
+        await apiJson('/posts?file=' + encodeURIComponent(file), { method: 'DELETE' });
+        await loadPosts();
+        switchTab('posts');
+        toast('삭제되었습니다. (약 1분 내 사이트 반영)');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    async function createNewBlankPost() {
+      const slug = 'post-' + Date.now() + '.md';
+      const today = new Date().toISOString().slice(0, 10);
+      try {
+        await apiJson('/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: slug, title: '새 아티클 제목을 입력하세요', description: '글 요약 설명을 입력하세요.', category: categories[0] || 'AI 툴', pubDate: today, tags: ['가이드'], draft: true, body: '## 소제목\\n\\n여기에 본문을 작성하세요.' }),
+        });
+        await loadPosts();
+        openEditor(slug);
+        toast('새 임시저장 글이 만들어졌습니다.');
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function saveCurrentPost() {
+      if (!currentFile) return;
+      const existing = posts.find((p) => p.file === currentFile);
+      try {
+        await apiJson('/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            file: currentFile, title: el('f-title').value, description: el('f-desc').value, category: el('f-category').value,
+            pubDate: el('f-date').value, tags: el('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', body: el('f-body').value,
+          }),
+        });
+        await loadPosts();
+        toast('저장 및 발행 요청 완료! 약 1분 뒤 블로그에 반영됩니다.');
+      } catch (e) { toast(e.message, true); }
+    }
+
+    el('save-btn').onclick = saveCurrentPost;
+    el('delete-btn').onclick = () => currentFile && deletePost(currentFile);
+    el('dash-new-post').onclick = createNewBlankPost;
+    el('posts-new-btn').onclick = createNewBlankPost;
+    el('dash-go-ai').onclick = () => switchTab('ai');
+    el('quick-ai-btn').onclick = () => switchTab('ai');
+    el('logout-btn').onclick = async () => { await fetch(API + '/logout', { method: 'POST' }); location.reload(); };
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && el('panel-editor').classList.contains('active')) {
+        e.preventDefault();
+        saveCurrentPost();
+      }
+    });
+
+    async function loadTopics() {
+      const topics = await apiJson('/topics');
+      el('topics-tbody').innerHTML = topics.map((t) =>
+        '<tr><td>' + escapeHtml(t.topic) + '</td><td>' + escapeHtml(t.category) + '</td>' +
+        '<td><span class="badge ' + (t.status === 'done' ? 'badge-pub' : 'badge-draft') + '">' + (t.status === 'done' ? '작성 완료' : '대기 중') + '</span></td></tr>'
+      ).join('');
+    }
+
+    el('add-topic-btn').onclick = async () => {
+      const topic = el('new-topic-input').value.trim();
+      const category = el('new-topic-cat').value || 'AI 툴';
+      if (!topic) return;
+      try {
+        await apiJson('/topics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, category }) });
+        el('new-topic-input').value = '';
+        await loadTopics();
+        toast('주제가 대기 목록에 추가되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    el('run-ai-btn').onclick = async () => {
+      el('run-ai-btn').disabled = true;
+      el('run-ai-btn').textContent = 'AI가 작성 중... (10~15초)';
+      try {
+        const data = await apiJson('/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic: el('ai-topic').value.trim(), category: el('ai-category').value || 'AI 툴', draft: el('ai-draft').checked }),
+        });
+        el('ai-topic').value = '';
+        await loadPosts();
+        await loadTopics();
+        if (data.file) openEditor(data.file);
+        toast('AI 새 글 생성 완료! (약 1분 내 사이트 반영)');
+      } catch (e) { toast(e.message, true); }
+      finally {
+        el('run-ai-btn').disabled = false;
+        el('run-ai-btn').textContent = 'AI로 새 글 생성하기';
+      }
+    };
+
+    const dayNames = { 1: '월', 2: '화', 3: '수', 4: '목', 5: '금', 6: '토', 0: '일' };
+    el('schedule-hour').innerHTML = Array.from({ length: 24 }, (_, h) => '<option value="' + h + '">' + String(h).padStart(2, '0') + '시</option>').join('');
+    function getSelectedDays() { return Array.from(document.querySelectorAll('#day-pills .day-pill.selected')).map((b) => Number(b.getAttribute('data-day'))); }
+    function updateScheduleSummary() {
+      const enabled = el('schedule-enabled').checked;
+      el('schedule-controls').style.opacity = enabled ? '1' : '0.45';
+      el('schedule-controls').style.pointerEvents = enabled ? 'auto' : 'none';
+      if (!enabled) { el('schedule-summary').textContent = '현재 설정: 자동 예약 꺼짐'; return; }
+      const days = getSelectedDays();
+      const dayText = days.length === 7 || days.length === 0 ? '매일' : '매주 ' + days.map((d) => dayNames[d]).join('·') + '요일';
+      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (한국시간)에 자동 작성';
+    }
+    document.querySelectorAll('#day-pills .day-pill').forEach((btn) => { btn.addEventListener('click', () => { btn.classList.toggle('selected'); updateScheduleSummary(); }); });
+    el('schedule-enabled').addEventListener('change', updateScheduleSummary);
+    el('schedule-hour').addEventListener('change', updateScheduleSummary);
+    el('schedule-minute').addEventListener('change', updateScheduleSummary);
+
+    async function loadSchedule() {
+      const sch = await apiJson('/schedule');
+      el('schedule-enabled').checked = Boolean(sch.enabled);
+      el('schedule-hour').value = String(sch.hour ?? 9);
+      el('schedule-minute').value = String(sch.minute ?? 0);
+      const activeDays = new Set(Array.isArray(sch.days) ? sch.days.map(Number) : [1, 2, 3, 4, 5, 6, 0]);
+      document.querySelectorAll('#day-pills .day-pill').forEach((b) => { b.classList.toggle('selected', activeDays.has(Number(b.getAttribute('data-day')))); });
+      updateScheduleSummary();
+    }
+
+    el('save-schedule-btn').onclick = async () => {
+      const days = getSelectedDays();
+      try {
+        await apiJson('/schedule', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: el('schedule-enabled').checked, days: days.length ? days : [1,2,3,4,5,6,0], hour: Number(el('schedule-hour').value), minute: Number(el('schedule-minute').value) }),
+        });
+        toast('자동 예약 스케줄이 저장되었습니다.');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    async function loadSiteAndAds() {
+      const cfg = await apiJson('/site');
+      el('site-title').value = cfg.title || '';
+      el('site-desc').value = cfg.description || '';
+      el('site-author').value = cfg.author || '';
+      el('ads-id').value = cfg.adsenseId || '';
+      el('ads-enabled').checked = Boolean(cfg.adsenseEnabled);
+      const label = cfg.adsenseEnabled ? '표시 중' : '숨김';
+      el('nav-ads-badge').textContent = label;
+      el('stat-ads').textContent = label;
+    }
+
+    el('save-ads-btn').onclick = async () => {
+      try {
+        await apiJson('/site', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: el('site-title').value, description: el('site-desc').value, author: el('site-author').value, adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked }),
+        });
+        await loadSiteAndAds();
+        toast('광고 설정이 저장되었습니다. (약 1분 내 반영)');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    el('save-site-btn').onclick = async () => {
+      try {
+        await apiJson('/site', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: el('site-title').value.trim(), description: el('site-desc').value.trim(), author: el('site-author').value.trim(), adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked }),
+        });
+        toast('블로그 설정이 저장되었습니다. (약 1분 내 반영)');
+      } catch (e) { toast(e.message, true); }
+    };
+
+    Promise.all([loadCategories().then(loadPosts), loadTopics(), loadSiteAndAds()]).catch((e) => toast(e.message, true));
+  </script>
+</body>
+</html>`;
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    if (pathname === '/admin' || pathname === '/admin/') {
+      const token = getCookie(request, COOKIE_NAME);
+      const authed = await verifyToken(token, env.ADMIN_PASSWORD);
+      const html = authed ? ADMIN_HTML : LOGIN_HTML(Boolean(env.ADMIN_PASSWORD));
+      return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+
+    if (pathname === '/api/admin/login' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      if (!env.ADMIN_PASSWORD || body.password !== env.ADMIN_PASSWORD) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const token = await signToken(exp, env.ADMIN_PASSWORD);
+      return jsonResponse({ ok: true }, 200, {
+        'Set-Cookie': `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`,
+      });
+    }
+
+    if (pathname === '/api/admin/logout' && request.method === 'POST') {
+      return jsonResponse({ ok: true }, 200, {
+        'Set-Cookie': `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
+      });
+    }
+
+    if (pathname.startsWith('/api/admin/')) {
+      const token = getCookie(request, COOKIE_NAME);
+      if (!(await verifyToken(token, env.ADMIN_PASSWORD))) {
+        return jsonResponse({ error: '로그인이 필요합니다.' }, 401);
+      }
+
+      try {
+        if (pathname === '/api/admin/posts' && request.method === 'GET') {
+          return jsonResponse(await listBlogPosts(env));
+        }
+
+        if (pathname === '/api/admin/posts' && request.method === 'POST') {
+          const body = await request.json();
+          const safeFile = (body.file || `post-${Date.now()}.md`).split('/').pop();
+          await ghPutFile(`src/content/blog/${safeFile}`, serializeMarkdown(body), `Update ${safeFile}`, env);
+          return jsonResponse({ ok: true, file: safeFile });
+        }
+
+        if (pathname === '/api/admin/posts' && request.method === 'DELETE') {
+          const file = (url.searchParams.get('file') || '').split('/').pop();
+          if (!file) return jsonResponse({ error: 'Missing file' }, 400);
+          await ghDeleteFile(`src/content/blog/${file}`, `Delete ${file}`, env);
+          return jsonResponse({ ok: true });
+        }
+
+        if (pathname === '/api/admin/categories' && request.method === 'GET') {
+          const f = await ghGetFile('scripts/categories.json', env);
+          return jsonResponse(f ? JSON.parse(f.content) : []);
+        }
+
+        if (pathname === '/api/admin/categories' && request.method === 'POST') {
+          const body = await request.json();
+          const f = await ghGetFile('scripts/categories.json', env);
+          const list = f ? JSON.parse(f.content) : [];
+          if (body.name) list.push(body.name.trim());
+          const unique = [...new Set(list.filter(Boolean))];
+          await ghPutFile('scripts/categories.json', JSON.stringify(unique, null, 2) + '\n', 'Update categories', env, f?.sha);
+          return jsonResponse(unique);
+        }
+
+        if (pathname === '/api/admin/categories' && request.method === 'DELETE') {
+          const name = url.searchParams.get('name') || '';
+          const f = await ghGetFile('scripts/categories.json', env);
+          const list = (f ? JSON.parse(f.content) : []).filter((c) => c !== name);
+          await ghPutFile('scripts/categories.json', JSON.stringify(list, null, 2) + '\n', 'Delete category', env, f?.sha);
+          return jsonResponse(list);
+        }
+
+        if (pathname === '/api/admin/topics' && request.method === 'GET') {
+          const f = await ghGetFile('scripts/topics.json', env);
+          return jsonResponse(f ? JSON.parse(f.content) : []);
+        }
+
+        if (pathname === '/api/admin/topics' && request.method === 'POST') {
+          const body = await request.json();
+          const f = await ghGetFile('scripts/topics.json', env);
+          const list = f ? JSON.parse(f.content) : [];
+          list.push({ topic: body.topic, category: body.category || 'AI 툴', status: 'pending' });
+          await ghPutFile('scripts/topics.json', JSON.stringify(list, null, 2) + '\n', 'Add topic', env, f?.sha);
+          return jsonResponse({ ok: true });
+        }
+
+        if (pathname === '/api/admin/generate' && request.method === 'POST') {
+          const body = await request.json();
+          return jsonResponse(await generatePostWithGemini(body, env));
+        }
+
+        if (pathname === '/api/admin/schedule' && request.method === 'GET') {
+          const f = await ghGetFile('.github/workflows/auto-post.yml', env);
+          const m = f?.content?.match(/#\s*kst-config:\s*(\{[^\n]+\})/);
+          return jsonResponse(m ? JSON.parse(m[1]) : { enabled: true, days: [1, 2, 3, 4, 5, 6, 0], hour: 9, minute: 0 });
+        }
+
+        if (pathname === '/api/admin/schedule' && request.method === 'POST') {
+          const body = await request.json();
+          const config = {
+            enabled: Boolean(body.enabled),
+            days: Array.isArray(body.days) && body.days.length ? body.days.map(Number) : [1, 2, 3, 4, 5, 6, 0],
+            hour: Number(body.hour ?? 9),
+            minute: Number(body.minute ?? 0),
+          };
+          const cron = kstToUtcCron(config);
+          const trigger = config.enabled
+            ? `on:\n  schedule:\n    # kst-config: ${JSON.stringify(config)}\n    - cron: '${cron}'\n  workflow_dispatch:`
+            : `on:\n  # kst-config: ${JSON.stringify(config)}\n  workflow_dispatch:`;
+          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash-lite\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
+          await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
+          return jsonResponse(config);
+        }
+
+        if (pathname === '/api/admin/site' && request.method === 'GET') {
+          const f = await ghGetFile('src/consts.ts', env);
+          const raw = f?.content || '';
+          const titleM = raw.match(/SITE_TITLE\s*=\s*(['"`])([\s\S]*?)\1/);
+          const descM = raw.match(/SITE_DESCRIPTION\s*=\s*(['"`])([\s\S]*?)\1/);
+          const authorM = raw.match(/SITE_AUTHOR\s*=\s*(['"`])([\s\S]*?)\1/);
+          const adsIdM = raw.match(/ADSENSE_CLIENT_ID\s*=\s*[^'"`\n]*?(['"`])([\s\S]*?)\1/);
+          const adsEnM = raw.match(/ADSENSE_ENABLED\s*=\s*(true|false)/);
+          return jsonResponse({
+            title: titleM ? titleM[2] : '툴노트 (ToolNote)',
+            description: descM ? descM[2] : '',
+            author: authorM ? authorM[2] : '툴노트 에디터',
+            adsenseId: adsIdM ? adsIdM[2] : '',
+            adsenseEnabled: adsEnM ? adsEnM[1] === 'true' : false,
+          });
+        }
+
+        if (pathname === '/api/admin/site' && request.method === 'POST') {
+          const body = await request.json();
+          const adsId = String(body.adsenseId || '').trim();
+          const adsEnabled = Boolean(body.adsenseEnabled && adsId);
+          const ts = `export const SITE_TITLE = ${JSON.stringify(String(body.title || '툴노트 (ToolNote)'))};
+export const SITE_DESCRIPTION = ${JSON.stringify(String(body.description || ''))};
+export const SITE_AUTHOR = ${JSON.stringify(String(body.author || '툴노트 에디터'))};
+export const SITE_LOCALE = 'ko_KR';
+export const ADSENSE_CLIENT_ID = import.meta.env.PUBLIC_ADSENSE_ID || ${JSON.stringify(adsId)};
+export const ADSENSE_ENABLED = ${adsEnabled ? 'true' : 'false'} && Boolean(ADSENSE_CLIENT_ID);
+`;
+          await ghPutFile('src/consts.ts', ts, 'Update site & AdSense config', env);
+          return jsonResponse({ ok: true });
+        }
+
+        return jsonResponse({ error: 'Not Found' }, 404);
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};
