@@ -50,6 +50,8 @@
   {
     "topic": "대학생과 직장인을 위한 국내 원화 결제 기반 캔바(Canva) vs 미리캔버스 기능 비교",
     "category": "생산성",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "canva-vs-miricanvas-comparison-for-krw.md",
+    "generatedAt": "2026-12-15"
   }
 ]
