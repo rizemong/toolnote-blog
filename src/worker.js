@@ -1133,7 +1133,7 @@ const ADMIN_HTML = `<!doctype html>
       if (!enabled) { el('schedule-summary').textContent = '현재 설정: 자동 예약 꺼짐'; return; }
       const days = getSelectedDays();
       const dayText = days.length === 7 || days.length === 0 ? '매일' : '매주 ' + days.map((d) => dayNames[d]).join('·') + '요일';
-      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (한국시간)에 자동 작성';
+      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (+1~90분 랜덤, 한국시간)에 자동 작성';
     }
     document.querySelectorAll('#day-pills .day-pill').forEach((btn) => { btn.addEventListener('click', () => { btn.classList.toggle('selected'); updateScheduleSummary(); }); });
     el('schedule-enabled').addEventListener('change', updateScheduleSummary);

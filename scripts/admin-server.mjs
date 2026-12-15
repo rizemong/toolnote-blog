@@ -1205,7 +1205,7 @@ const ADMIN_HTML = `<!doctype html>
         : '매주 ' + days.map((d) => dayNames[d]).join('·') + '요일';
       const hh = String(el('schedule-hour').value).padStart(2, '0');
       const mm = String(el('schedule-minute').value).padStart(2, '0');
-      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + hh + ':' + mm + ' (한국시간)에 자동 작성';
+      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + hh + ':' + mm + ' (+1~90분 랜덤, 한국시간)에 자동 작성';
     }
 
     document.querySelectorAll('#day-pills .day-pill').forEach((btn) => {
