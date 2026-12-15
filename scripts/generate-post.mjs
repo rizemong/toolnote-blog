@@ -57,12 +57,13 @@ function yamlEscape(str) {
   return JSON.stringify(String(str ?? ''));
 }
 
-function buildMarkdown({ title, description, pubDate, category, tags, draft, faq, sources, body }) {
+function buildMarkdown({ title, description, pubDate, createdAt, category, tags, draft, faq, sources, body }) {
   const lines = [
     '---',
     `title: ${yamlEscape(title)}`,
     `description: ${yamlEscape(description)}`,
     `pubDate: ${pubDate}`,
+    `createdAt: ${yamlEscape(createdAt || new Date().toISOString())}`,
     `category: ${yamlEscape(category)}`,
     `tags: [${tags.map((t) => yamlEscape(t)).join(', ')}]`,
     `draft: ${draft ? 'true' : 'false'}`,
@@ -401,7 +402,9 @@ async function main() {
     ? generateMockArticle(topic, category)
     : await generateWithGemini(topic, category, apiKey, model);
 
-  const pubDate = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const pubDate = now.toISOString().slice(0, 10);
+  const createdAt = now.toISOString();
   const filename = `${article.slug}.md`;
   const targetPath = path.join(BLOG_DIR, filename);
 
@@ -409,6 +412,7 @@ async function main() {
   const markdown = buildMarkdown({
     ...article,
     pubDate,
+    createdAt,
     draft: opts.draft,
   });
 

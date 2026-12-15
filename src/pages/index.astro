@@ -6,7 +6,11 @@ import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
 
 const posts = (await getCollection('blog'))
   .filter((post) => !post.data.draft)
-  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+  .sort((a, b) => {
+    const aTime = (a.data.createdAt ?? a.data.pubDate).valueOf();
+    const bTime = (b.data.createdAt ?? b.data.pubDate).valueOf();
+    return bTime - aTime;
+  });
 
 const [featuredPost, ...otherPosts] = posts;
 const categories = ['전체', ...new Set(posts.map((post) => post.data.category))];
@@ -98,9 +102,18 @@ const getReadingTime = (body: string | undefined) => {
         <article
           class={`post-item filterable-post ${idx === 0 ? 'is-featured-dup' : ''}`}
           data-category={post.data.category}
+          data-slug={post.id}
+          data-order={idx}
           style={idx === 0 ? 'display: none;' : ''}
         >
           <div>
+            <div class="crown-badge" aria-label="카테고리 최다 추천 글">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/>
+              </svg>
+              <span>최다 추천</span>
+              <span class="crown-like-count"></span>
+            </div>
             <div class="meta-row">
               <span class="article-category">{post.data.category}</span>
               <span>·</span>
@@ -109,6 +122,7 @@ const getReadingTime = (body: string | undefined) => {
               </time>
               <span>·</span>
               <span>{getReadingTime(post.body)}분</span>
+              <span class="card-like-stat" data-like-label></span>
             </div>
             <h2 class="post-item-title">
               <a href={`/blog/${post.id}/`}>{post.data.title}</a>
@@ -136,37 +150,90 @@ const getReadingTime = (body: string | undefined) => {
   <script is:inline>
     const buttons = document.querySelectorAll('.filter-btn');
     const featuredCard = document.getElementById('featured-card');
-    const items = document.querySelectorAll('.filterable-post');
+    const gridEl = document.getElementById('post-grid');
+    const items = Array.from(document.querySelectorAll('.filterable-post'));
     const countEl = document.getElementById('post-count');
+    let votesMap = {};
+    let currentCategory = '전체';
+
+    function applyVotesAndFilter() {
+      const isAll = currentCategory === '전체';
+      if (featuredCard) {
+        featuredCard.style.display = isAll ? '' : 'none';
+      }
+
+      // 추천 수 반영
+      items.forEach((item) => {
+        const slug = item.getAttribute('data-slug');
+        const likes = (votesMap[slug] && votesMap[slug].likes) || 0;
+        const statEl = item.querySelector('[data-like-label]');
+        if (statEl) {
+          statEl.textContent = likes > 0 ? `· 추천 ${likes}` : '';
+        }
+        const crown = item.querySelector('.crown-badge');
+        if (crown) crown.classList.remove('visible');
+      });
+
+      // 정렬: 전체일 때는 최신순(data-order), 카테고리 선택 시 추천순 -> 최신순
+      const sorted = [...items].sort((a, b) => {
+        if (!isAll) {
+          const aLikes = (votesMap[a.getAttribute('data-slug')]?.likes) || 0;
+          const bLikes = (votesMap[b.getAttribute('data-slug')]?.likes) || 0;
+          if (bLikes !== aLikes) return bLikes - aLikes;
+        }
+        return Number(a.getAttribute('data-order')) - Number(b.getAttribute('data-order'));
+      });
+
+      let visible = 0;
+      let firstVisibleInCat = null;
+
+      sorted.forEach((item) => {
+        gridEl.appendChild(item);
+        const isDup = item.classList.contains('is-featured-dup');
+        if (isAll && isDup) {
+          item.style.display = 'none';
+          return;
+        }
+        const cat = item.getAttribute('data-category');
+        const show = isAll || cat === currentCategory;
+        item.style.display = show ? '' : 'none';
+        if (show) {
+          visible++;
+          if (!isAll && !firstVisibleInCat) firstVisibleInCat = item;
+        }
+      });
+
+      if (!isAll && firstVisibleInCat) {
+        const topSlug = firstVisibleInCat.getAttribute('data-slug');
+        const topLikes = (votesMap[topSlug] && votesMap[topSlug].likes) || 0;
+        if (topLikes > 0) {
+          const crown = firstVisibleInCat.querySelector('.crown-badge');
+          const crownCount = firstVisibleInCat.querySelector('.crown-like-count');
+          if (crown) crown.classList.add('visible');
+          if (crownCount) crownCount.textContent = `(${topLikes})`;
+        }
+      }
+
+      if (countEl) {
+        countEl.textContent = `${isAll ? visible + (featuredCard ? 1 : 0) : visible} Articles`;
+      }
+    }
 
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const selected = btn.getAttribute('data-category');
+        currentCategory = btn.getAttribute('data-category');
         buttons.forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-
-        const isAll = selected === '전체';
-        if (featuredCard) {
-          featuredCard.style.display = isAll ? '' : 'none';
-        }
-
-        let visible = 0;
-        items.forEach((item) => {
-          const isDup = item.classList.contains('is-featured-dup');
-          if (isAll && isDup) {
-            item.style.display = 'none';
-            return;
-          }
-          const cat = item.getAttribute('data-category');
-          const show = isAll || cat === selected;
-          item.style.display = show ? '' : 'none';
-          if (show) visible++;
-        });
-
-        if (countEl) {
-          countEl.textContent = `${isAll ? visible + (featuredCard ? 1 : 0) : visible} Articles`;
-        }
+        applyVotesAndFilter();
       });
     });
+
+    fetch('/api/votes')
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data) => {
+        votesMap = data || {};
+        applyVotesAndFilter();
+      })
+      .catch(() => {});
   </script>
 </BaseLayout>

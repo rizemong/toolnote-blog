@@ -105,6 +105,26 @@ if (post.data.faq && post.data.faq.length > 0) {
         <Content />
       </div>
 
+      <section class="vote-box" aria-label="글 평가" data-slug={post.id}>
+        <span class="vote-prompt">이 가이드가 도움이 되었나요?</span>
+        <div class="vote-actions">
+          <button type="button" class="vote-btn" id="btn-like">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>
+            </svg>
+            <span>추천</span>
+            <span id="like-count">0</span>
+          </button>
+          <button type="button" class="vote-btn" id="btn-dislike">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>
+            </svg>
+            <span>비추천</span>
+            <span id="dislike-count">0</span>
+          </button>
+        </div>
+      </section>
+
       {
         post.data.faq && post.data.faq.length > 0 && (
           <section class="faq-section">
@@ -176,6 +196,63 @@ if (post.data.faq && post.data.faq.length > 0) {
         },
         { passive: true }
       );
+    }
+
+    const voteBox = document.querySelector('.vote-box');
+    if (voteBox) {
+      const slug = voteBox.getAttribute('data-slug');
+      const likeBtn = document.getElementById('btn-like');
+      const dislikeBtn = document.getElementById('btn-dislike');
+      const likeEl = document.getElementById('like-count');
+      const dislikeEl = document.getElementById('dislike-count');
+      const storageKey = 'toolnote_vote_' + slug;
+      let myVote = localStorage.getItem(storageKey);
+
+      function renderVoteState(likes, dislikes) {
+        likeEl.textContent = String(likes ?? 0);
+        dislikeEl.textContent = String(dislikes ?? 0);
+        likeBtn.classList.toggle('active-like', myVote === 'like');
+        dislikeBtn.classList.toggle('active-dislike', myVote === 'dislike');
+      }
+
+      fetch('/api/votes')
+        .then((r) => (r.ok ? r.json() : {}))
+        .then((all) => {
+          const cur = all[slug] || { likes: 0, dislikes: 0 };
+          renderVoteState(cur.likes, cur.dislikes);
+        })
+        .catch(() => renderVoteState(0, 0));
+
+      async function sendVote(type) {
+        const prev = myVote;
+        const nextAction = prev === type ? 'un' + type : type;
+        myVote = prev === type ? null : type;
+        if (myVote) localStorage.setItem(storageKey, myVote);
+        else localStorage.removeItem(storageKey);
+
+        let curLikes = Number(likeEl.textContent || 0);
+        let curDislikes = Number(dislikeEl.textContent || 0);
+        if (prev === 'like' && curLikes > 0) curLikes--;
+        if (prev === 'dislike' && curDislikes > 0) curDislikes--;
+        if (myVote === 'like') curLikes++;
+        if (myVote === 'dislike') curDislikes++;
+        renderVoteState(curLikes, curDislikes);
+
+        try {
+          const res = await fetch('/api/votes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug, action: nextAction, prev }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            renderVoteState(data.likes, data.dislikes);
+          }
+        } catch {}
+      }
+
+      likeBtn.addEventListener('click', () => sendVote('like'));
+      dislikeBtn.addEventListener('click', () => sendVote('dislike'));
     }
   </script>
 </BaseLayout>

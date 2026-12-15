@@ -289,12 +289,13 @@ function parseFrontmatter(raw) {
   return { meta, extraYaml: extraLines.join('\n').trim(), body };
 }
 
-function serializeMarkdown({ title, description, pubDate, category, tags, draft, extraYaml, body }) {
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, draft, extraYaml, body }) {
   const lines = [
     '---',
     `title: ${JSON.stringify(title || '제목 없음')}`,
     `description: ${JSON.stringify(description || '')}`,
     `pubDate: ${pubDate || new Date().toISOString().slice(0, 10)}`,
+    `createdAt: ${JSON.stringify(createdAt || new Date().toISOString())}`,
     `category: ${JSON.stringify(category || 'AI 툴')}`,
     `tags: [${(tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
     `draft: ${draft ? 'true' : 'false'}`,

@@ -2,6 +2,23 @@ const REPO_OWNER = 'rizemong';
 const REPO_NAME = 'toolnote-blog';
 const REPO_BRANCH = 'main';
 const COOKIE_NAME = 'toolnote_admin_session';
+const MEMORY_VOTES = {};
+
+async function readAllVotes(env) {
+  if (env.BLOG_KV) {
+    const stored = await env.BLOG_KV.get('votes', 'json');
+    return stored && typeof stored === 'object' ? stored : {};
+  }
+  return MEMORY_VOTES;
+}
+
+async function writeAllVotes(votes, env) {
+  if (env.BLOG_KV) {
+    await env.BLOG_KV.put('votes', JSON.stringify(votes));
+  } else {
+    Object.assign(MEMORY_VOTES, votes);
+  }
+}
 
 function toBase64Utf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -172,12 +189,13 @@ function parseFrontmatter(raw) {
   return { meta, extraYaml: extraLines.join('\n').trim(), body };
 }
 
-function serializeMarkdown({ title, description, pubDate, category, tags, draft, extraYaml, body }) {
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, draft, extraYaml, body }) {
   const lines = [
     '---',
     `title: ${JSON.stringify(title || '제목 없음')}`,
     `description: ${JSON.stringify(description || '')}`,
     `pubDate: ${pubDate || new Date().toISOString().slice(0, 10)}`,
+    `createdAt: ${JSON.stringify(createdAt || new Date().toISOString())}`,
     `category: ${JSON.stringify(category || 'AI 툴')}`,
     `tags: [${(tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
     `draft: ${draft ? 'true' : 'false'}`,
@@ -342,13 +360,16 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
       .replace(/^-+|-+$/g, '')
       .slice(0, 64) || `post-${Date.now()}`;
   const filename = `${slug}.md`;
-  const pubDate = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const pubDate = now.toISOString().slice(0, 10);
+  const createdAt = now.toISOString();
 
   const mdLines = [
     '---',
     `title: ${JSON.stringify(parsed.title)}`,
     `description: ${JSON.stringify(parsed.description)}`,
     `pubDate: ${pubDate}`,
+    `createdAt: ${JSON.stringify(createdAt)}`,
     `category: ${JSON.stringify(targetCategory)}`,
     `tags: [${(parsed.tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
     `draft: ${draft ? 'true' : 'false'}`,
@@ -1238,6 +1259,31 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = url.pathname;
+
+    if (pathname === '/api/votes' && request.method === 'GET') {
+      const votes = await readAllVotes(env);
+      return jsonResponse(votes);
+    }
+
+    if (pathname === '/api/votes' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const slug = String(body.slug || '').trim();
+      const action = body.action; // 'like' | 'dislike' | 'unlike' | 'undislike'
+      const prev = body.prev; // 'like' | 'dislike' | null
+      if (!slug) return jsonResponse({ error: 'Missing slug' }, 400);
+
+      const votes = await readAllVotes(env);
+      const cur = votes[slug] || { likes: 0, dislikes: 0 };
+
+      if (prev === 'like' && cur.likes > 0) cur.likes -= 1;
+      if (prev === 'dislike' && cur.dislikes > 0) cur.dislikes -= 1;
+      if (action === 'like') cur.likes += 1;
+      if (action === 'dislike') cur.dislikes += 1;
+
+      votes[slug] = cur;
+      await writeAllVotes(votes, env);
+      return jsonResponse({ slug, ...cur });
+    }
 
     if (pathname === '/admin' || pathname === '/admin/') {
       const token = getCookie(request, COOKIE_NAME);
