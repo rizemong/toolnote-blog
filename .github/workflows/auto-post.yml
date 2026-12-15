@@ -2,8 +2,8 @@ name: Auto Generate Blog Post
 
 on:
   schedule:
-    # 매일 오전 9시 (한국시간 KST = UTC 00:00)
-    - cron: '0 0 * * *'
+    # kst-config: {"enabled":true,"days":[1,2,3,4,5,6,0],"hour":10,"minute":0}
+    - cron: '0 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,22 +15,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-
       - name: Random natural delay (1-90 min on schedule)
         if: github.event_name == 'schedule'
         run: sleep $(( (RANDOM % 90 + 1) * 60 ))
-
       - name: Generate new article with Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
         run: node scripts/generate-post.mjs
-
       - name: Commit and push generated post
         run: |
           git config user.name "ToolNote Bot"
