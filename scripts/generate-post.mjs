@@ -296,26 +296,78 @@ ${researchBlock}
   };
 }
 
-async function pickNextTopic() {
+async function pickOrGenerateTopic(apiKey, model) {
   const raw = await fs.readFile(TOPICS_PATH, 'utf8');
   const topics = JSON.parse(raw);
   const idx = topics.findIndex((t) => t.status === 'pending');
-  if (idx === -1) {
+  if (idx !== -1) {
+    return { topics, idx, item: topics[idx] };
+  }
+
+  if (!apiKey) {
     return { topics, idx: -1, item: null };
   }
-  return { topics, idx, item: topics[idx] };
+
+  console.log('💡 대기 중인 주제가 없어 AI가 새 주제를 자동 선정합니다...');
+  const existingList = topics.map((t) => `- ${t.topic}`).join('\n');
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `당신은 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
+구글 애드센스 단가(CPC)가 높고 검색 수요가 꾸준한 새로운 블로그 주제 1개를 선정해 주세요.
+이미 다룬 아래 주제와 겹치지 않게 선정하세요:\n${existingList}`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.8,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            topic: { type: 'STRING' },
+            category: { type: 'STRING' },
+          },
+          required: ['topic', 'category'],
+        },
+      },
+    }),
+  });
+
+  if (!res.ok) return { topics, idx: -1, item: null };
+  const data = await res.json();
+  const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+  if (!parsed.topic) return { topics, idx: -1, item: null };
+
+  const newItem = { topic: parsed.topic, category: parsed.category || 'AI 툴', status: 'pending' };
+  topics.push(newItem);
+  return { topics, idx: topics.length - 1, item: newItem };
 }
 
 async function main() {
   await loadEnv();
   const opts = parseArgs(process.argv.slice(2));
 
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
   let topic = opts.topic;
   let category = opts.category;
   let queueState = null;
 
   if (!topic) {
-    queueState = await pickNextTopic();
+    queueState = await pickOrGenerateTopic(apiKey, model);
     if (!queueState.item) {
       console.log('대기 중인 주제가 없습니다. scripts/topics.json에 주제를 추가하거나 --topic 옵션을 사용하세요.');
       return;
@@ -324,8 +376,6 @@ async function main() {
     category = queueState.item.category || category;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || '';
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const useMock = opts.mock || !apiKey;
 
   if (!opts.mock && !apiKey) {

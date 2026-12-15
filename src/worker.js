@@ -361,6 +361,78 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
   return { ok: true, file: filename };
 }
 
+async function suggestTopicsWithGemini(env) {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error('Cloudflare 설정에 GEMINI_API_KEY가 등록되지 않았습니다.');
+  }
+  const [tFile, cFile] = await Promise.all([
+    ghGetFile('scripts/topics.json', env),
+    ghGetFile('scripts/categories.json', env),
+  ]);
+  const topics = tFile ? JSON.parse(tFile.content) : [];
+  const categories = cFile ? JSON.parse(cFile.content) : ['AI 툴', '생산성', '업무 자동화', '클라우드 · 호스팅', '보안 · 네트워크'];
+  const existingText = topics.map((t) => `- ${t.topic}`).join('\n');
+
+  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `당신은 IT·AI·생산성 소프트웨어 매거진 '툴노트'의 편집장입니다.
+구글 애드센스 광고 단가(CPC)가 높고 한국어 검색 수요가 꾸준한 새로운 블로그 주제 5개를 추천해 주세요.
+카테고리는 반드시 다음 목록 중에서만 고르세요: ${categories.join(', ')}
+이미 아래 목록에 있는 주제와 중복되지 않게 선정하세요:\n${existingText}`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.85,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              topic: { type: 'STRING' },
+              category: { type: 'STRING' },
+            },
+            required: ['topic', 'category'],
+          },
+        },
+      },
+    }),
+  });
+
+  if (!res.ok) throw new Error(`Gemini API 오류 (${res.status}): ${await res.text()}`);
+  const data = await res.json();
+  const suggested = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]');
+  const existingSet = new Set(topics.map((t) => t.topic));
+  const added = [];
+  for (const item of suggested) {
+    if (item?.topic && !existingSet.has(item.topic)) {
+      const entry = {
+        topic: item.topic,
+        category: categories.includes(item.category) ? item.category : categories[0] || 'AI 툴',
+        status: 'pending',
+      };
+      topics.push(entry);
+      added.push(entry);
+    }
+  }
+  await ghPutFile('scripts/topics.json', JSON.stringify(topics, null, 2) + '\n', 'AI: add suggested topics', env, tFile?.sha);
+  return { ok: true, addedCount: added.length };
+}
+
 const LOGIN_HTML = (hasPassword) => `<!doctype html>
 <html lang="ko">
 <head>
@@ -636,7 +708,10 @@ const ADMIN_HTML = `<!doctype html>
           </div>
         </div>
         <div class="card">
-          <div style="margin-bottom:0.85rem;"><strong>대기 중인 주제 목록 (topics.json)</strong></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;gap:0.5rem;flex-wrap:wrap;">
+            <strong>대기 중인 주제 목록 (topics.json)</strong>
+            <button type="button" class="btn btn-accent" id="suggest-topics-btn">AI로 주제 5개 자동 채우기</button>
+          </div>
           <div style="display:flex;gap:0.5rem;margin-bottom:1rem;">
             <input type="text" id="new-topic-input" placeholder="새로 예약할 주제를 입력하세요..." />
             <select id="new-topic-cat" style="max-width:170px;"></select>
@@ -1012,6 +1087,21 @@ const ADMIN_HTML = `<!doctype html>
       } catch (e) { toast(e.message, true); }
     };
 
+    el('suggest-topics-btn').onclick = async () => {
+      const btn = el('suggest-topics-btn');
+      btn.disabled = true;
+      btn.textContent = '주제 5개 찾는 중...';
+      try {
+        const res = await apiJson('/suggest-topics', { method: 'POST' });
+        await loadTopics();
+        toast('새로운 고단가 주제 ' + (res.addedCount || 5) + '개가 대기 목록에 추가되었습니다!');
+      } catch (e) { toast(e.message, true); }
+      finally {
+        btn.disabled = false;
+        btn.textContent = 'AI로 주제 5개 자동 채우기';
+      }
+    };
+
     el('run-ai-btn').onclick = async () => {
       el('run-ai-btn').disabled = true;
       el('run-ai-btn').textContent = 'AI가 작성 중... (10~15초)';
@@ -1204,6 +1294,10 @@ export default {
         if (pathname === '/api/admin/generate' && request.method === 'POST') {
           const body = await request.json();
           return jsonResponse(await generatePostWithGemini(body, env));
+        }
+
+        if (pathname === '/api/admin/suggest-topics' && request.method === 'POST') {
+          return jsonResponse(await suggestTopicsWithGemini(env));
         }
 
         if (pathname === '/api/admin/schedule' && request.method === 'GET') {

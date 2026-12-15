@@ -652,8 +652,9 @@ const ADMIN_HTML = `<!doctype html>
           </div>
         </div>
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;gap:0.5rem;flex-wrap:wrap;">
             <strong>대기 중인 주제 목록 (topics.json)</strong>
+            <button type="button" class="btn btn-accent" id="suggest-topics-btn">AI로 주제 5개 자동 채우기</button>
           </div>
           <div style="display:flex;gap:0.5rem;margin-bottom:1rem;">
             <input type="text" id="new-topic-input" placeholder="새로 예약할 주제를 입력하세요..." />
@@ -1128,6 +1129,25 @@ const ADMIN_HTML = `<!doctype html>
       }
     };
 
+    el('suggest-topics-btn').onclick = async () => {
+      const btn = el('suggest-topics-btn');
+      btn.disabled = true;
+      btn.textContent = '주제 5개 찾는 중...';
+      try {
+        const res = await fetch('/api/suggest-topics', { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+          await loadTopics();
+          toast('새로운 고단가 주제 ' + (data.addedCount || 5) + '개가 추가되었습니다!');
+        } else {
+          toast(data.error || '추천 실패', true);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'AI로 주제 5개 자동 채우기';
+      }
+    };
+
     el('run-ai-btn').onclick = async () => {
       el('run-ai-btn').disabled = true;
       el('run-ai-btn').textContent = 'AI가 작성 중... (10~15초)';
@@ -1395,6 +1415,49 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/site') {
       const body = await readJsonBody(req);
       return sendJson(res, 200, await saveSiteConfig(body));
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/suggest-topics') {
+      let envKey = process.env.GEMINI_API_KEY || '';
+      let envModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+      try {
+        const envRaw = await fs.readFile(ENV_PATH, 'utf8');
+        for (const l of envRaw.split(/\r?\n/)) {
+          if (l.startsWith('GEMINI_API_KEY=')) envKey = l.slice(15).trim();
+          if (l.startsWith('GEMINI_MODEL=')) envModel = l.slice(13).trim() || envModel;
+        }
+      } catch {}
+      if (!envKey) return sendJson(res, 400, { error: '.env에 GEMINI_API_KEY가 없습니다.' });
+
+      const topics = JSON.parse(await fs.readFile(TOPICS_PATH, 'utf8'));
+      const cats = await readCategories();
+      const existingText = topics.map((t) => `- ${t.topic}`).join('\n');
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(envModel)}:generateContent?key=${encodeURIComponent(envKey)}`;
+      const apiRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: `IT·AI·생산성 매거진 '툴노트'의 고단가(CPC) 블로그 주제 5개를 추천해 주세요.\n카테고리 목록: ${cats.join(', ')}\n중복 제외:\n${existingText}` }] }],
+          generationConfig: {
+            temperature: 0.85,
+            responseMimeType: 'application/json',
+            responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { topic: { type: 'STRING' }, category: { type: 'STRING' } }, required: ['topic', 'category'] } },
+          },
+        }),
+      });
+      if (!apiRes.ok) return sendJson(res, 500, { error: await apiRes.text() });
+      const apiData = await apiRes.json();
+      const suggested = JSON.parse(apiData?.candidates?.[0]?.content?.parts?.[0]?.text || '[]');
+      const seen = new Set(topics.map((t) => t.topic));
+      let addedCount = 0;
+      for (const item of suggested) {
+        if (item?.topic && !seen.has(item.topic)) {
+          topics.push({ topic: item.topic, category: cats.includes(item.category) ? item.category : cats[0] || 'AI 툴', status: 'pending' });
+          addedCount++;
+        }
+      }
+      await fs.writeFile(TOPICS_PATH, JSON.stringify(topics, null, 2) + '\n', 'utf8');
+      return sendJson(res, 200, { ok: true, addedCount });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/generate') {
