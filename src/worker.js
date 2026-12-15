@@ -1121,12 +1121,47 @@ const ADMIN_HTML = `<!doctype html>
       switchTab('editor');
     };
 
-    function insertTextAtCursor(textarea, text) {
-      const start = textarea.selectionStart || 0;
-      const end = textarea.selectionEnd || 0;
-      const val = textarea.value;
-      textarea.value = val.slice(0, start) + text + val.slice(end);
-      textarea.selectionStart = textarea.selectionEnd = start + text.length;
+    function insertImageSmartly(textarea, imgMd) {
+      const lines = textarea.value.split(/\\r?\\n/);
+      const existingImgs = (textarea.value.match(/!\\[[^\\]]*\\]\\([^)]+\\)/g) || []).length;
+
+      // 1번째 이미지는 비교표 바로 아래에 배치
+      if (existingImgs === 0) {
+        let lastTableLine = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+            lastTableLine = i;
+          } else if (lastTableLine !== -1) {
+            break;
+          }
+        }
+        if (lastTableLine !== -1) {
+          lines.splice(lastTableLine + 1, 0, '', imgMd.trim(), '');
+          textarea.value = lines.join('\\n').replace(/\\n{3,}/g, '\\n\\n');
+          updatePreview();
+          return;
+        }
+      }
+
+      // 2번째 이후 이미지(또는 표가 없는 글)는 (existingImgs + 1)번째 ## 섹션의 첫 문단 아래에 배치
+      let h2Count = 0;
+      const targetH2 = existingImgs + 1;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].trim().startsWith('## ')) {
+          h2Count++;
+          if (h2Count >= targetH2) {
+            let insertAt = i + 1;
+            while (insertAt < lines.length && lines[insertAt].trim() === '') insertAt++;
+            while (insertAt < lines.length && lines[insertAt].trim() !== '' && !lines[insertAt].trim().startsWith('#')) insertAt++;
+            lines.splice(insertAt, 0, '', imgMd.trim(), '');
+            textarea.value = lines.join('\\n').replace(/\\n{3,}/g, '\\n\\n');
+            updatePreview();
+            return;
+          }
+        }
+      }
+
+      textarea.value = textarea.value.trimEnd() + '\\n\\n' + imgMd.trim() + '\\n';
       updatePreview();
     }
 
@@ -1142,8 +1177,8 @@ const ADMIN_HTML = `<!doctype html>
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ base64, ext }),
           });
-          insertTextAtCursor(el('f-body'), '\\n\\n![공식 화면 참고 이미지](' + res.url + ')\\n\\n');
-          toast('이미지가 본문에 삽입되었습니다! 저장하시면 블로그에 반영됩니다.');
+          insertImageSmartly(el('f-body'), '![공식 화면 참고 이미지](' + res.url + ')');
+          toast('가장 알맞은 위치에 이미지가 자동 배치되었습니다! 저장하시면 반영됩니다.');
         } catch (e) {
           toast(e.message, true);
         }
