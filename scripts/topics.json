@@ -61,7 +61,9 @@
   {
     "topic": "소상공인 세무·회계 업무 부담을 줄여주는 클라우드 기반 경리 소프트웨어 비교",
     "category": "생산성",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "small-business-tax.md",
+    "generatedAt": "2026-12-16"
   },
   {
     "topic": "국내 중소기업 및 스타트업을 위한 가성비 클라우드 서버 호스팅 비교: AWS vs 네이버 클라우드",
