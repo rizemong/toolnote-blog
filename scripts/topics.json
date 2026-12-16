@@ -68,7 +68,9 @@
   {
     "topic": "국내 중소기업 및 스타트업을 위한 가성비 클라우드 서버 호스팅 비교: AWS vs 네이버 클라우드",
     "category": "클라우드 · 호스팅",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "aws-vs-naver.md",
+    "generatedAt": "2026-12-16"
   },
   {
     "topic": "재택근무 및 원격 접속 환경을 위한 제로트러스트 기반 엔드포인트 보안 솔루션 도입 가이드",
