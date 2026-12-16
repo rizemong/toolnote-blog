@@ -369,54 +369,70 @@ async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.
   throw new Error(lastError || 'Gemini API가 일시적으로 혼잡합니다. 잠시 후 다시 시도해 주세요.');
 }
 
-async function researchWithGoogleSearch(topic, apiKey, model = 'gemini-3.5-flash') {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
+async function researchWithGoogleSearch(topic, apiKey, model = 'gemini-3.5-flash', userNotes = '') {
+  const candidates = [...new Set([model, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
+  const hint = userNotes ? `\n\n[사용자 참고 메모]\n${userNotes.slice(0, 1500)}` : '';
+  const payload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [
           {
-            role: 'user',
-            parts: [
-              {
-                text: `다음 주제에 대해 최신 공식 요금제(원화/달러), 구체적인 스펙·한도 수치, 최신 대표 제품/버전명, 실제 사용자들이 지적하는 단점과 숨은 비용을 웹 검색으로 조사해 핵심 팩트만 요약해 주세요.\n주제: ${topic}`,
-              },
-            ],
+            text: `다음 주제에 대해 최신 뉴스·출시 정보, 공식 요금제(원화/달러), 구체적인 스펙·한도 수치, 실제 사용자들이 지적하는 장점·단점과 숨은 비용을 웹 검색으로 조사해 핵심 팩트만 요약해 주세요.
+주제에 특정 서비스명·신제품명·고유명사가 있으면 반드시 그 고유 서비스의 실제 정보를 검색하고, 일반 명사로 임의 해석하지 마세요.
+주제: ${topic}${hint}`,
           },
         ],
-        tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.2 },
-      }),
-    });
-    if (!res.ok) return { notes: '', sources: [] };
-    const data = await res.json();
-    const cand = data?.candidates?.[0];
-    const notes = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
-    const chunks = cand?.groundingMetadata?.groundingChunks || [];
-    const seen = new Set();
-    const sources = [];
-    for (const ch of chunks) {
-      const uri = ch?.web?.uri;
-      const title = ch?.web?.title;
-      if (!uri || seen.has(uri)) continue;
-      seen.add(uri);
-      let host = '';
-      try { host = new URL(uri).hostname; } catch {}
-      sources.push({ title: title ? `${title}${host ? ` (${host})` : ''}` : uri, url: uri });
-      if (sources.length >= 4) break;
+      },
+    ],
+    tools: [{ google_search: {} }],
+    generationConfig: { temperature: 0.2 },
+  };
+
+  for (const m of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      m
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          if (res.status === 503 || res.status === 429) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          break;
+        }
+        const data = await res.json();
+        const cand = data?.candidates?.[0];
+        const notes = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
+        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+        const seen = new Set();
+        const sources = [];
+        for (const ch of chunks) {
+          const uri = ch?.web?.uri;
+          const title = ch?.web?.title;
+          if (!uri || seen.has(uri)) continue;
+          seen.add(uri);
+          let host = '';
+          try { host = new URL(uri).hostname; } catch {}
+          sources.push({ title: title ? `${title}${host ? ` (${host})` : ''}` : uri, url: uri });
+          if (sources.length >= 4) break;
+        }
+        if (notes) return { notes, sources };
+      } catch {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
     }
-    return { notes, sources };
-  } catch {
-    return { notes: '', sources: [] };
   }
+  return { notes: '', sources: [] };
 }
 
-async function generatePostWithGemini({ topic, category, draft }, env) {
+async function generatePostWithGemini({ topic, category, draft, notes }, env) {
   if (!env.GEMINI_API_KEY) {
     throw new Error('Cloudflare 설정에 GEMINI_API_KEY가 등록되지 않았습니다.');
   }
@@ -441,7 +457,11 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
   }
 
   const model = env.GEMINI_MODEL || 'gemini-3.5-flash';
-  const research = await researchWithGoogleSearch(targetTopic, env.GEMINI_API_KEY, model);
+  const userNotes = String(notes || '').trim().slice(0, 6000);
+  const research = await researchWithGoogleSearch(targetTopic, env.GEMINI_API_KEY, model, userNotes);
+  const userNotesBlock = userNotes
+    ? `\n\n[사용자 제공 참고 자료 / 핵심 팩트 - 아래 내용을 최우선 사실로 반영하고, 주제에 언급된 고유 서비스/제품을 다른 의미로 오해하지 마세요]\n${userNotes}\n`
+    : '';
   const researchBlock = research.notes
     ? `\n\n[실시간 웹 검색 조사 결과 - 아래 최신 수치와 팩트를 반드시 우선 반영하세요]\n${research.notes}\n`
     : '';
@@ -450,8 +470,7 @@ async function generatePostWithGemini({ topic, category, draft }, env) {
 단순 요약이나 뻔한 입문 설명을 피하고, 실무자가 의사결정할 때 바로 써먹을 수 있는 전문가 수준의 심층 비교 아티클을 작성하세요.
 
 주제: ${targetTopic}
-카테고리: ${targetCategory}
-${researchBlock}
+카테고리: ${targetCategory}${userNotesBlock}${researchBlock}
 작성 규칙:
 1. 분량: 본문(body)은 한국어 공백 포함 3,200자 ~ 4,500자 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요.
 2. 전문성 필수 조건:
@@ -913,6 +932,10 @@ const ADMIN_HTML = `<!doctype html>
           <div class="field-grid">
             <div class="field"><label for="ai-topic">작성할 주제</label><input type="text" id="ai-topic" placeholder="비워두면 대기 목록에서 자동 선택" /></div>
             <div class="field"><label for="ai-category">카테고리</label><select id="ai-category"></select></div>
+          </div>
+          <div class="field">
+            <label for="ai-notes">참고 메모 / 뉴스 기사 붙여넣기 (선택 — 최신 출시·신제품은 여기에 기사나 핵심 내용을 붙여넣으면 정확도가 높아집니다)</label>
+            <textarea id="ai-notes" rows="4" placeholder="예: 최신 뉴스 기사 내용, 공식 발표 스펙, 꼭 다루고 싶은 장단점을 붙여넣어 주세요. 비워두면 AI가 실시간 구글 검색으로 자동 조사합니다."></textarea>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
             <label style="display:flex;align-items:center;gap:0.45rem;font-weight:500;cursor:pointer;">
@@ -1562,9 +1585,10 @@ const ADMIN_HTML = `<!doctype html>
         const data = await apiJson('/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topic: el('ai-topic').value.trim(), category: el('ai-category').value || 'AI 툴', draft: el('ai-draft').checked }),
+          body: JSON.stringify({ topic: el('ai-topic').value.trim(), category: el('ai-category').value || 'AI 툴', draft: el('ai-draft').checked, notes: el('ai-notes').value.trim() }),
         });
         el('ai-topic').value = '';
+        el('ai-notes').value = '';
         await loadPosts();
         await loadTopics();
         if (data.file) openEditor(data.file);
