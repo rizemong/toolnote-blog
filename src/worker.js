@@ -423,48 +423,56 @@ function parseGoogleNewsRss(xml) {
 async function searchWithTavily(topic, tavilyKey) {
   if (!tavilyKey) return null;
   const queries = buildRssQueries(topic);
-  const query = queries[0] || String(topic || '').trim().slice(0, 120);
-  try {
-    const res = await fetch('https://api.tavily.com/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        api_key: tavilyKey,
-        query,
-        search_depth: 'basic',
-        include_answer: true,
-        max_results: 6,
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const results = Array.isArray(data.results) ? data.results : [];
-    if (results.length === 0 && !data.answer) return null;
+  const baseQuery = queries[0] || String(topic || '').trim().slice(0, 120);
+  const year = String(new Date().getFullYear());
+  const query = /\b20\d{2}\b/.test(baseQuery) ? baseQuery : `${baseQuery} ${year}`;
+  const isNewsTopic = /(출시|발표|신제품|업데이트|개편|최신|뉴스|이슈|논란|상용화|베타|모두의\s*AI)/i.test(String(topic || ''));
 
-    const noteParts = [];
-    if (data.answer) noteParts.push(`[핵심 검색 요약]\n${data.answer}`);
-    results.forEach((r, i) => {
-      const content = String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 450);
-      noteParts.push(`${i + 1}. ${r.title || '참고 문서'} (${r.url})\n   내용: ${content}`);
-    });
+  const attempts = isNewsTopic
+    ? [
+        { api_key: tavilyKey, query, topic: 'news', days: 30, search_depth: 'basic', include_answer: true, max_results: 6 },
+        { api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6 },
+      ]
+    : [{ api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6 }];
 
-    const sources = [];
-    const seen = new Set();
-    for (const r of results) {
-      const url = String(r.url || '').trim();
-      if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
-      seen.add(url);
-      let host = '';
-      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
-      const rawTitle = String(r.title || host || url).trim();
-      const shortTitle = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
-      sources.push({ title: host ? `${shortTitle} (${host})` : shortTitle, url });
-      if (sources.length >= 4) break;
-    }
-    return { notes: noteParts.join('\n\n'), sources };
-  } catch {
-    return null;
+  for (const body of attempts) {
+    try {
+      const res = await fetch('https://api.tavily.com/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const results = Array.isArray(data.results) ? data.results : [];
+      if (results.length < 2 && attempts.length > 1 && body.topic === 'news') continue;
+      if (results.length === 0 && !data.answer) continue;
+
+      const noteParts = [];
+      if (data.answer) noteParts.push(`[핵심 검색 요약]\n${data.answer}`);
+      results.forEach((r, i) => {
+        const content = String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 450);
+        const pub = r.published_date ? ` (${r.published_date})` : '';
+        noteParts.push(`${i + 1}. ${r.title || '참고 문서'}${pub} (${r.url})\n   내용: ${content}`);
+      });
+
+      const sources = [];
+      const seen = new Set();
+      for (const r of results) {
+        const url = String(r.url || '').trim();
+        if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+        seen.add(url);
+        let host = '';
+        try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+        const rawTitle = String(r.title || host || url).trim();
+        const shortTitle = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
+        sources.push({ title: host ? `${shortTitle} (${host})` : shortTitle, url });
+        if (sources.length >= 4) break;
+      }
+      return { notes: noteParts.join('\n\n'), sources };
+    } catch {}
   }
+  return null;
 }
 
 async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-flash', userNotes = '', tavilyKey = '') {
@@ -559,9 +567,11 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
     ? `\n\n[실시간 웹 검색 조사 결과 - 아래 최신 수치와 팩트를 반드시 우선 반영하세요]\n${research.notes}\n`
     : '';
 
+  const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const prompt = `당신은 10년 경력의 한국어 IT·AI·생산성 소프트웨어 전문 매거진 '툴노트(ToolNote)'의 수석 에디터입니다.
 단순 요약이나 뻔한 입문 설명을 피하고, 실무자가 의사결정할 때 바로 써먹을 수 있는 전문가 수준의 심층 비교 아티클을 작성하세요.
 
+오늘 날짜: ${todayKst} (한국시간) — 이미 지난 날짜의 일정을 "출시 예정"이나 "목표로 하고 있다"처럼 미래형으로 쓰지 말고, 오늘 날짜(${todayKst}) 시점에 맞춰 최신 사실 기준으로 서술하세요.
 주제: ${targetTopic}
 카테고리: ${targetCategory}${userNotesBlock}${researchBlock}
 작성 규칙:
