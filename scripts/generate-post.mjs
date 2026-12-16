@@ -224,12 +224,19 @@ async function searchWithTavily(topic, tavilyKey) {
   const query = /\b20\d{2}\b/.test(baseQuery) ? baseQuery : `${baseQuery} ${year}`;
   const isNewsTopic = /(출시|발표|신제품|업데이트|개편|최신|뉴스|이슈|논란|상용화|베타|모두의\s*AI)/i.test(String(topic || ''));
 
+  const excludeDomains = [
+    'blog.naver.com', 'm.blog.naver.com', 'cafe.naver.com', 'kin.naver.com',
+    'tistory.com', 'brunch.co.kr', 'velog.io', 'medium.com', 'blog.daum.net',
+    'dcinside.com', 'fmkorea.com', 'ruliweb.com', 'clien.net', 'ppomppu.co.kr',
+    'youtube.com', 'youtu.be', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com',
+  ];
+
   const attempts = isNewsTopic
     ? [
-        { api_key: tavilyKey, query, topic: 'news', days: 30, search_depth: 'basic', include_answer: true, max_results: 6 },
-        { api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6 },
+        { api_key: tavilyKey, query, topic: 'news', days: 30, search_depth: 'basic', include_answer: true, max_results: 6, exclude_domains: excludeDomains },
+        { api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6, exclude_domains: excludeDomains },
       ]
-    : [{ api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6 }];
+    : [{ api_key: tavilyKey, query, search_depth: 'basic', include_answer: true, max_results: 6, exclude_domains: excludeDomains }];
 
   for (const body of attempts) {
     try {
