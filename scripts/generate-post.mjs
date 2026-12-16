@@ -165,64 +165,90 @@ ${topic}에 관심이 있는 실무자와 1인 크리에이터를 위해 핵심 
   };
 }
 
-async function researchWithGoogleSearch(topic, apiKey, model) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+function buildRssQueries(topic) {
+  const raw = String(topic || '').trim();
+  const quoted = [...raw.matchAll(/['"‘’“”]([^'"‘’“”]{2,30})['"‘’“”]/g)].map((m) => m[1].trim());
+  const cleaned = raw
+    .replace(/['"‘’“”()\[\],·:]/g, ' ')
+    .replace(/\b(총정리|완벽|가이드|분석|추천|비교|방법|장점|단점|장·단점|장단점|및|필수|체크|선택|정리)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = cleaned.split(' ').filter((w) => w.length >= 2);
+  const queries = [];
+  if (quoted.length > 0) queries.push(`${quoted[0]} ${words.filter((w) => !quoted[0].includes(w)).slice(0, 2).join(' ')}`.trim());
+  if (words.length > 0) queries.push(words.slice(0, 5).join(' '));
+  if (words.length > 3) queries.push(words.slice(0, 3).join(' '));
+  return [...new Set(queries.filter(Boolean))];
+}
 
-  const payload = {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            text: `다음 주제에 대해 최신 공식 요금제, 무료 플랜 한도, 핵심 기능, 주요 변경점을 웹 검색으로 정확히 조사해 요약해 주세요.\n주제: ${topic}`,
-          },
-        ],
-      },
-    ],
-    tools: [{ google_search: {} }],
-    generationConfig: {
-      temperature: 0.2,
-    },
-  };
+function parseGoogleNewsRss(xml) {
+  const items = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  let m;
+  const decodeHtml = (s) =>
+    String(s || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      console.log(`⚠️ 웹 검색 리서치 생략 (${res.status}), 기본 생성으로 진행합니다.`);
-      return { notes: '', sources: [] };
+  while ((m = itemRe.exec(xml)) !== null && items.length < 8) {
+    const block = m[1];
+    const getTag = (tag) => {
+      const r = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+      return r ? r[1].trim() : '';
+    };
+    const title = decodeHtml(getTag('title'));
+    const link = getTag('link').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+    const pubDate = getTag('pubDate').trim();
+    const source = decodeHtml(getTag('source'));
+    const desc = decodeHtml(getTag('description'));
+    if (title && /^https?:\/\//i.test(link)) {
+      items.push({ title, link, pubDate, source, desc });
     }
-
-    const data = await res.json();
-    const candidate = data?.candidates?.[0];
-    const notes = candidate?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
-    const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-
-    const seen = new Set();
-    const sources = [];
-    for (const chunk of chunks) {
-      const uri = chunk?.web?.uri;
-      const title = chunk?.web?.title;
-      if (!uri || seen.has(uri)) continue;
-      seen.add(uri);
-      sources.push({
-        title: title ? `${title} (${new URL(uri).hostname})` : uri,
-        url: uri,
-      });
-      if (sources.length >= 6) break;
-    }
-
-    return { notes, sources };
-  } catch (err) {
-    console.log(`⚠️ 웹 검색 리서치 중 오류(${err.message}), 기본 생성으로 진행합니다.`);
-    return { notes: '', sources: [] };
   }
+  return items;
+}
+
+async function researchWithGoogleSearch(topic) {
+  let items = [];
+  for (const q of buildRssQueries(topic)) {
+    try {
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`;
+      const res = await fetch(rssUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ToolNoteBot/1.0)' },
+      });
+      if (!res.ok) continue;
+      const parsed = parseGoogleNewsRss(await res.text());
+      if (parsed.length >= 2) {
+        items = parsed;
+        break;
+      }
+      if (parsed.length > items.length) items = parsed;
+    } catch {}
+  }
+
+  const sources = [];
+  const seen = new Set();
+  for (const it of items) {
+    if (seen.has(it.link) || sources.length >= 4) break;
+    seen.add(it.link);
+    const shortTitle = it.title.length > 60 ? it.title.slice(0, 60) + '…' : it.title;
+    sources.push({ title: it.source ? `${shortTitle} (${it.source})` : shortTitle, url: it.link });
+  }
+
+  const notes = items
+    .map((it, i) => `${i + 1}. [${it.source || '뉴스'}] ${it.title} (${it.pubDate})\n   요약: ${it.desc.slice(0, 260)}`)
+    .join('\n');
+
+  console.log(`📰 무료 한국 뉴스 검색 완료: ${items.length}건 참고`);
+  return { notes, sources };
 }
 
 async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash') {
@@ -265,21 +291,24 @@ async function generateWithGemini(topic, category, apiKey, model) {
 ${researchBlock}
 작성 규칙:
 1. 분량: 본문(body)은 한국어 공백 포함 **3,000자 ~ 4,200자** 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요.
-2. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
-   - 도입부: 독자가 겪는 현실적인 고민 공감 + 이 글을 끝까지 읽으면 얻게 되는 핵심 결론
-   - 한눈에 보는 핵심 비교표: Markdown 표(| 항목 | ... |)에 구체적인 요금(무료/유료 가격대), 무료 한도, 주요 특징, 추천 대상을 포함
-   - 서비스/도구별 상세 분석: 각각의 실제 강점, 아쉬운 점(단점), 실무 활용 예시를 구체적으로 설명
-   - 상황별 추천 가이드: "완전 초보자라면", "비용을 아끼고 싶다면", "업무 자동화/확장을 원한다면" 등 독자 유형별 명확한 선택 기준 제시
-   - 도입 전 체크리스트 & 자주 하는 실수(주의사항): 숨은 비용, 무료 플랜 제한, 데이터 백업 등 실전 팁
-3. 문체: 과장되거나 광고 같은 어조를 피하고, 차분하고 신뢰감 있는 에디토리얼 매거진 톤("~합니다", "~하세요")을 유지하세요.
-4. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4~5개를 faq 배열에 작성하세요.
-5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.
-6. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
+2. **절대 사실 원칙 (환각·지어내기 금지)**:
+   - 확인되지 않은 요금·API 단가·퍼센트(%) 수치·존재하지 않는 URL은 **절대 지어내지 마세요**.
+   - 무료 서비스에 없는 유료 요금제나 가상 기업 비용을 억지로 넣지 말고, 확인된 사실 중심으로 작성하세요.
+   - 본문 안에 확인되지 않은 웹사이트 주소를 임의로 적지 마세요.
+3. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
+   - 도입부: 독자가 겪는 현실적인 고민 공감 + 핵심 결론
+   - 한눈에 보는 핵심 비교·정리표 (Markdown 표 — 확인된 사실만 기재)
+   - 서비스/도구별 상세 분석: 실제 강점, 아쉬운 점(단점), 실무 활용 예시
+   - 상황별 추천 가이드 & 도입 전 체크리스트
+4. 문체: 과장되거나 광고 같은 어조를 피하고, 차분하고 신뢰감 있는 에디토리얼 매거진 톤("~합니다", "~하세요")을 유지하세요.
+5. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
+6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.
+7. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
 
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.65,
+      temperature: 0.5,
       maxOutputTokens: 16384,
       responseMimeType: 'application/json',
       responseSchema: {
@@ -300,21 +329,9 @@ ${researchBlock}
               required: ['question', 'answer'],
             },
           },
-          sources: {
-            type: 'ARRAY',
-            description: '요금제뿐만 아니라 공식 제품 소개/주요 기능 화면(스크린샷용), 공식 가이드 등 다양한 공식 URL 3~4개',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                title: { type: 'STRING' },
-                url: { type: 'STRING' },
-              },
-              required: ['title', 'url'],
-            },
-          },
           body: { type: 'STRING', description: 'Markdown 형식 본문 (H2/H3/비교표 포함)' },
         },
-        required: ['slug', 'title', 'description', 'tags', 'faq', 'sources', 'body'],
+        required: ['slug', 'title', 'description', 'tags', 'faq', 'body'],
       },
     },
   };
@@ -326,12 +343,7 @@ ${researchBlock}
   }
 
   const parsed = JSON.parse(rawJson);
-  const finalSources =
-    research.sources.length > 0
-      ? research.sources
-      : Array.isArray(parsed.sources)
-        ? parsed.sources
-        : [];
+  const finalSources = research.sources;
   return {
     ...parsed,
     slug: sanitizeSlug(parsed.slug),

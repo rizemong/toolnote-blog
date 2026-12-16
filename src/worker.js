@@ -369,67 +369,99 @@ async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.
   throw new Error(lastError || 'Gemini API가 일시적으로 혼잡합니다. 잠시 후 다시 시도해 주세요.');
 }
 
-async function researchWithGoogleSearch(topic, apiKey, model = 'gemini-3.5-flash', userNotes = '') {
-  const candidates = [...new Set([model, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
-  const hint = userNotes ? `\n\n[사용자 참고 메모]\n${userNotes.slice(0, 1500)}` : '';
-  const payload = {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            text: `다음 주제에 대해 최신 뉴스·출시 정보, 공식 요금제(원화/달러), 구체적인 스펙·한도 수치, 실제 사용자들이 지적하는 장점·단점과 숨은 비용을 웹 검색으로 조사해 핵심 팩트만 요약해 주세요.
-주제에 특정 서비스명·신제품명·고유명사가 있으면 반드시 그 고유 서비스의 실제 정보를 검색하고, 일반 명사로 임의 해석하지 마세요.
-주제: ${topic}${hint}`,
-          },
-        ],
-      },
-    ],
-    tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2 },
-  };
+function buildRssQueries(topic) {
+  const raw = String(topic || '').trim();
+  const quoted = [...raw.matchAll(/['"‘’“”]([^'"‘’“”]{2,30})['"‘’“”]/g)].map((m) => m[1].trim());
+  const cleaned = raw
+    .replace(/['"‘’“”()\[\],·:]/g, ' ')
+    .replace(/\b(총정리|완벽|가이드|분석|추천|비교|방법|장점|단점|장·단점|장단점|및|필수|체크|선택|정리)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = cleaned.split(' ').filter((w) => w.length >= 2);
+  const queries = [];
+  if (quoted.length > 0) queries.push(`${quoted[0]} ${words.filter((w) => !quoted[0].includes(w)).slice(0, 2).join(' ')}`.trim());
+  if (words.length > 0) queries.push(words.slice(0, 5).join(' '));
+  if (words.length > 3) queries.push(words.slice(0, 3).join(' '));
+  return [...new Set(queries.filter(Boolean))];
+}
 
-  for (const m of candidates) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      m
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          if (res.status === 503 || res.status === 429) {
-            await new Promise((r) => setTimeout(r, 1200));
-            continue;
-          }
-          break;
-        }
-        const data = await res.json();
-        const cand = data?.candidates?.[0];
-        const notes = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
-        const chunks = cand?.groundingMetadata?.groundingChunks || [];
-        const seen = new Set();
-        const sources = [];
-        for (const ch of chunks) {
-          const uri = ch?.web?.uri;
-          const title = ch?.web?.title;
-          if (!uri || seen.has(uri)) continue;
-          seen.add(uri);
-          let host = '';
-          try { host = new URL(uri).hostname; } catch {}
-          sources.push({ title: title ? `${title}${host ? ` (${host})` : ''}` : uri, url: uri });
-          if (sources.length >= 4) break;
-        }
-        if (notes) return { notes, sources };
-      } catch {
-        await new Promise((r) => setTimeout(r, 1000));
-      }
+function parseGoogleNewsRss(xml) {
+  const items = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  let m;
+  const decodeHtml = (s) =>
+    String(s || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  while ((m = itemRe.exec(xml)) !== null && items.length < 8) {
+    const block = m[1];
+    const getTag = (tag) => {
+      const r = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+      return r ? r[1].trim() : '';
+    };
+    const title = decodeHtml(getTag('title'));
+    const link = getTag('link').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+    const pubDate = getTag('pubDate').trim();
+    const source = decodeHtml(getTag('source'));
+    const desc = decodeHtml(getTag('description'));
+    if (title && /^https?:\/\//i.test(link)) {
+      items.push({ title, link, pubDate, source, desc });
     }
   }
-  return { notes: '', sources: [] };
+  return items;
+}
+
+async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-flash', userNotes = '') {
+  const userUrls = [...String(userNotes || '').matchAll(/https?:\/\/[^\s<>"')\]]+/gi)].map((m) => m[0]);
+  const sources = [];
+  const seen = new Set();
+  for (const u of userUrls) {
+    if (seen.has(u)) continue;
+    seen.add(u);
+    let host = '';
+    try { host = new URL(u).hostname; } catch {}
+    sources.push({ title: host ? `참고 링크 (${host})` : u, url: u });
+    if (sources.length >= 2) break;
+  }
+
+  let items = [];
+  for (const q of buildRssQueries(topic)) {
+    try {
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`;
+      const res = await fetch(rssUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ToolNoteBot/1.0)' },
+      });
+      if (!res.ok) continue;
+      const parsed = parseGoogleNewsRss(await res.text());
+      if (parsed.length >= 2) {
+        items = parsed;
+        break;
+      }
+      if (parsed.length > items.length) items = parsed;
+    } catch {}
+  }
+
+  for (const it of items) {
+    if (seen.has(it.link) || sources.length >= 4) break;
+    seen.add(it.link);
+    const shortTitle = it.title.length > 60 ? it.title.slice(0, 60) + '…' : it.title;
+    sources.push({ title: it.source ? `${shortTitle} (${it.source})` : shortTitle, url: it.link });
+  }
+
+  const notes = items
+    .map((it, i) => `${i + 1}. [${it.source || '뉴스'}] ${it.title} (${it.pubDate})\n   요약: ${it.desc.slice(0, 260)}`)
+    .join('\n');
+
+  return { notes, sources };
 }
 
 async function generatePostWithGemini({ topic, category, draft, notes }, env) {
@@ -472,25 +504,25 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
 주제: ${targetTopic}
 카테고리: ${targetCategory}${userNotesBlock}${researchBlock}
 작성 규칙:
-1. 분량: 본문(body)은 한국어 공백 포함 3,200자 ~ 4,500자 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요.
-2. 전문성 필수 조건:
-   - "편리합니다", "좋습니다" 같은 추상적 표현 대신 **구체적인 수치(월 요금 원화/달러, 무료 한도 횟수/용량, 처리 속도, 지원 포맷, API 제한)**를 명시하세요.
-   - 실제 도입 시 겪는 **숨은 비용(추가 결제, 팀 요금제 전환 시점, 환율/부가세, 데이터 마이그레이션 한계)**과 **기술적 동작 차이**를 짚어주세요.
-   - 실제 업무 시나리오(예: 1인 사업자, 5인 팀, 대학생)별 월간 비용 계산이나 추천 조합을 제시하세요.
+1. 분량: 본문(body)은 한국어 공백 포함 3,000자 ~ 4,200자 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요.
+2. **절대 사실 원칙 (환각·지어내기 금지 — 가장 중요)**:
+   - 위 [사용자 제공 참고 자료]와 [실시간 웹 검색 조사 결과]에 근거한 사실만 작성하세요.
+   - 확인되지 않은 요금(예: 없는 API 단가, 가상의 구독료), 근거 없는 퍼센트(%) 수치, 존재하지 않는 웹사이트 주소(URL)는 **절대 지어내지 마세요**.
+   - 무료 서비스나 공공/대국민 서비스에 가상의 유료 B2B 요금제나 기업 비용 시나리오를 억지로 만들지 마세요.
+   - 실제로 확인된 가격·기능·출시일·이용 방법·초기 이슈(장단점) 중심으로 구체적이고 솔직하게 정리하세요.
 3. 구조 (본문에는 H1(#)을 쓰지 말고 H2(##)와 H3(###)만 사용):
-   - 도입부: 핵심 결론과 선택 기준을 2~3문장으로 먼저 제시
-   - 한눈에 보는 핵심 스펙·요금 비교표 (Markdown 표)
-   - 서비스/도구별 심층 분석 (핵심 강점, 치명적 아쉬운 점, 실무 적용 사례)
-   - 상황별 최종 추천 & 도입 전 함정(체크리스트)
-4. FAQ: 실무자가 실제로 부딪히는 구체적 질문과 답변 4개를 faq 배열에 작성하세요.
-5. 출처: 요금제뿐만 아니라 **공식 제품 소개/주요 기능 화면(UI 스크린샷용)**, **공식 가이드/사용법 페이지**, **요금제 페이지** 등 다양한 공식 URL 3~4개를 sources 배열에 골고루 작성하세요.
-6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.`;
+   - 도입부: 핵심 결론과 독자가 알아야 할 포인트를 2~3문장으로 먼저 제시
+   - 한눈에 보는 핵심 비교·정리표 (Markdown 표 — 확인된 사실 항목만 기재)
+   - 서비스/기능별 심층 분석 (핵심 장점, 실제 아쉬운 점/한계, 실생활·실무 활용 예시)
+   - 상황별 추천 대상 & 이용 전 체크리스트
+4. FAQ: 독자가 실제로 궁금해할 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
+5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요. 본문 안에 확인되지 않은 URL을 임의로 적지 마세요.`;
 
   const data = await callGeminiWithFallback(
     {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.65,
+        temperature: 0.5,
         maxOutputTokens: 16384,
         responseMimeType: 'application/json',
         responseSchema: {
@@ -508,17 +540,9 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
                 required: ['question', 'answer'],
               },
             },
-            sources: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: { title: { type: 'STRING' }, url: { type: 'STRING' } },
-                required: ['title', 'url'],
-              },
-            },
             body: { type: 'STRING' },
           },
-          required: ['slug', 'title', 'description', 'tags', 'faq', 'sources', 'body'],
+          required: ['slug', 'title', 'description', 'tags', 'faq', 'body'],
         },
       },
     },
@@ -561,12 +585,7 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
       mdLines.push(`    answer: ${JSON.stringify(q.answer)}`);
     }
   }
-  const finalSources =
-    research.sources.length > 0
-      ? research.sources
-      : Array.isArray(parsed.sources)
-        ? parsed.sources
-        : [];
+  const finalSources = research.sources;
   if (finalSources.length > 0) {
     mdLines.push('sources:');
     for (const s of finalSources) {
