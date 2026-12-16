@@ -75,7 +75,9 @@
   {
     "topic": "재택근무 및 원격 접속 환경을 위한 제로트러스트 기반 엔드포인트 보안 솔루션 도입 가이드",
     "category": "보안 · 네트워크",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "zero-trust-endpoint.md",
+    "generatedAt": "2026-12-16"
   },
   {
     "topic": "국내 소상공인을 위한 네이버페이·카카오페이 연동형 PG사 및 결제 자동화 툴 비교",
