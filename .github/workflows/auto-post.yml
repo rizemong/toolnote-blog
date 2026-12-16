@@ -3,7 +3,7 @@ name: Auto Generate Blog Post
 on:
   schedule:
     # kst-config: {"enabled":true,"days":[1,2,3,4,5,6,0],"hour":10,"minute":0}
-    - cron: '0 1 * * *'
+    - cron: '7 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,13 +19,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Random natural delay (1-90 min on schedule)
+      - name: Random natural delay (1-45 min on schedule)
         if: github.event_name == 'schedule'
-        run: sleep $(( (RANDOM % 90 + 1) * 60 ))
+        run: sleep $(( (RANDOM % 45 + 1) * 60 ))
       - name: Generate new article with Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
+          GEMINI_MODEL: gemini-3.5-flash
         run: node scripts/generate-post.mjs
       - name: Commit and push generated post
         run: |

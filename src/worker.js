@@ -305,7 +305,10 @@ async function listBlogPosts(env) {
 
 function kstToUtcCron({ days, hour, minute }) {
   const kstHour = Math.max(0, Math.min(23, Number(hour) || 0));
-  const kstMin = Math.max(0, Math.min(59, Number(minute) || 0));
+  let kstMin = Math.max(0, Math.min(59, Number(minute) || 0));
+  // GitHub 정각(:00/:30) 혼잡 누락 회피를 위해 7분 오프셋 적용
+  if (kstMin === 0) kstMin = 7;
+  else if (kstMin === 30) kstMin = 37;
   const utcHour = (kstHour - 9 + 24) % 24;
   const shiftDay = kstHour < 9 ? -1 : 0;
   const cleanDays = Array.isArray(days) ? days.map(Number).filter((d) => d >= 0 && d <= 6) : [];
@@ -991,6 +994,23 @@ const ADMIN_HTML = `<!doctype html>
           <p id="schedule-summary" style="margin:1rem 0;font-size:0.88rem;font-weight:600;color:var(--accent);"></p>
           <button type="button" class="btn btn-primary" id="save-schedule-btn">예약 설정 저장</button>
         </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.85rem;">
+            <strong style="font-size:1.05rem;">최근 자동 발행 실행 상태</strong>
+            <div style="display:flex;gap:0.45rem;">
+              <button type="button" class="btn" id="refresh-runs-btn">상태 새로고침</button>
+              <button type="button" class="btn btn-accent" id="trigger-run-btn">지금 즉시 테스트 실행</button>
+            </div>
+          </div>
+          <p style="margin:0 0 0.85rem;color:var(--muted);font-size:0.86rem;">
+            GitHub 정각 혼잡을 피하기 위해 선택한 시각에서 +7분에 시작되며, 1~45분 랜덤 대기 후 발행됩니다.
+          </p>
+          <table class="table-list">
+            <thead><tr><th>상태</th><th>실행 방식</th><th>시작 시각 (한국시간)</th><th style="text-align:right;">상세</th></tr></thead>
+            <tbody id="runs-tbody"><tr><td colspan="4" style="color:var(--muted);text-align:center;">불러오는 중...</td></tr></tbody>
+          </table>
+        </div>
       </section>
 
       <section class="panel" id="panel-ads">
@@ -1566,12 +1586,48 @@ const ADMIN_HTML = `<!doctype html>
       if (!enabled) { el('schedule-summary').textContent = '현재 설정: 자동 예약 꺼짐'; return; }
       const days = getSelectedDays();
       const dayText = days.length === 7 || days.length === 0 ? '매일' : '매주 ' + days.map((d) => dayNames[d]).join('·') + '요일';
-      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (+1~90분 랜덤, 한국시간)에 자동 작성';
+      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (+7~52분 랜덤, 한국시간)에 자동 작성';
     }
     document.querySelectorAll('#day-pills .day-pill').forEach((btn) => { btn.addEventListener('click', () => { btn.classList.toggle('selected'); updateScheduleSummary(); }); });
     el('schedule-enabled').addEventListener('change', updateScheduleSummary);
     el('schedule-hour').addEventListener('change', updateScheduleSummary);
     el('schedule-minute').addEventListener('change', updateScheduleSummary);
+
+    async function loadWorkflowRuns() {
+      try {
+        const data = await apiJson('/workflow-runs');
+        const runs = data.runs || [];
+        if (runs.length === 0) {
+          el('runs-tbody').innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:1.25rem;">아직 실행 기록이 없습니다. 오른쪽 위 "지금 즉시 테스트 실행"으로 동작을 확인해 보세요.</td></tr>';
+          return;
+        }
+        el('runs-tbody').innerHTML = runs.map((r) => {
+          const isRunning = r.status === 'in_progress' || r.status === 'queued';
+          const isOk = r.conclusion === 'success';
+          const badgeClass = isRunning ? 'badge-draft' : isOk ? 'badge-pub' : 'badge-draft';
+          const statusLabel = isRunning ? '진행 중 (대기/작성)' : isOk ? '발행 완료' : (r.conclusion || r.status);
+          const evLabel = r.event === 'schedule' ? '자동 예약' : '수동 테스트';
+          const dt = new Date(r.created_at).toLocaleString('ko-KR');
+          return '<tr><td><span class="badge ' + badgeClass + '">' + escapeHtml(statusLabel) + '</span></td>' +
+            '<td>' + escapeHtml(evLabel) + '</td><td>' + escapeHtml(dt) + '</td>' +
+            '<td style="text-align:right;"><a href="' + escapeHtml(r.html_url) + '" target="_blank" class="btn" style="padding:0.2rem 0.55rem;font-size:0.78rem;">로그 보기 ↗</a></td></tr>';
+        }).join('');
+      } catch (e) {
+        el('runs-tbody').innerHTML = '<tr><td colspan="4" style="color:#dc2626;text-align:center;">' + escapeHtml(e.message) + '</td></tr>';
+      }
+    }
+
+    el('refresh-runs-btn').onclick = loadWorkflowRuns;
+    el('trigger-run-btn').onclick = async () => {
+      const btn = el('trigger-run-btn');
+      btn.disabled = true;
+      try {
+        await apiJson('/workflow-trigger', { method: 'POST' });
+        toast('자동 작성 테스트를 시작했습니다! 10초 뒤 상태 새로고침을 눌러 확인하세요.');
+        setTimeout(loadWorkflowRuns, 4000);
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    };
 
     async function loadSchedule() {
       const sch = await apiJson('/schedule');
@@ -1581,6 +1637,7 @@ const ADMIN_HTML = `<!doctype html>
       const activeDays = new Set(Array.isArray(sch.days) ? sch.days.map(Number) : [1, 2, 3, 4, 5, 6, 0]);
       document.querySelectorAll('#day-pills .day-pill').forEach((b) => { b.classList.toggle('selected', activeDays.has(Number(b.getAttribute('data-day')))); });
       updateScheduleSummary();
+      loadWorkflowRuns();
     }
 
     el('save-schedule-btn').onclick = async () => {
@@ -2001,9 +2058,48 @@ export default {
           const trigger = config.enabled
             ? `on:\n  schedule:\n    # kst-config: ${JSON.stringify(config)}\n    - cron: '${cron}'\n  workflow_dispatch:`
             : `on:\n  # kst-config: ${JSON.stringify(config)}\n  workflow_dispatch:`;
-          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-90 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 90 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash-lite\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
+          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
           await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
           return jsonResponse(config);
+        }
+
+        if (pathname === '/api/admin/workflow-runs' && request.method === 'GET') {
+          const res = await fetch(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/actions/runs?per_page=5`, {
+            headers: {
+              Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+              Accept: 'application/vnd.github+json',
+              'User-Agent': 'ToolNote-Admin-Worker',
+            },
+          });
+          if (!res.ok) throw new Error(`실행 기록 조회 실패 (${res.status})`);
+          const data = await res.json();
+          const runs = (data.workflow_runs || []).map((r) => ({
+            id: r.id,
+            status: r.status,
+            conclusion: r.conclusion,
+            event: r.event,
+            created_at: r.created_at,
+            html_url: r.html_url,
+          }));
+          return jsonResponse({ runs });
+        }
+
+        if (pathname === '/api/admin/workflow-trigger' && request.method === 'POST') {
+          const res = await fetch(
+            `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/actions/workflows/auto-post.yml/dispatches`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'ToolNote-Admin-Worker',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ ref: REPO_BRANCH }),
+            }
+          );
+          if (!res.ok) throw new Error(`워크플로우 실행 실패 (${res.status}): ${await res.text()}`);
+          return jsonResponse({ ok: true });
         }
 
         if (pathname === '/api/admin/inquiries' && request.method === 'GET') {
