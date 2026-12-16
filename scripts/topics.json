@@ -28,21 +28,11 @@
     "generatedAt": "2026-12-15"
   },
   {
-    "topic": "네이버 스마트스토어와 카카오톡 채널 연동을 위한 챗봇 자동화 툴 활용법",
-    "category": "업무 자동화",
-    "status": "pending"
-  },
-  {
     "topic": "한국형 업무 환경에 최적화된 국산 및 외산 AI 번역·요약 툴 비교 및 추천",
     "category": "AI 툴",
     "status": "done",
     "generatedFile": "korean-optimized-ai-translation-summary-tools-comparison.md",
     "generatedAt": "2026-12-15"
-  },
-  {
-    "topic": "국내 중소기업 및 소상공인을 위한 클라우드 ERP 솔루션 도입 가이드",
-    "category": "클라우드 · 호스팅",
-    "status": "pending"
   },
   {
     "topic": "원격근무 필수 보안: 랜섬웨어 예방을 위한 기업용 클라우드 백업 솔루션 비교",
@@ -57,30 +47,5 @@
     "status": "done",
     "generatedFile": "canva-vs-miricanvas-comparison-for-krw.md",
     "generatedAt": "2026-12-15"
-  },
-  {
-    "topic": "네이버 클라우드 플랫폼(NCP) vs AWS: 국내 소상공인 및 스타트업을 위한 클라우드 호스팅 비용 및 성능 비교",
-    "category": "클라우드 · 호스팅",
-    "status": "pending"
-  },
-  {
-    "topic": "국내 1인 크리에이터를 위한 AI 음성 합성·더빙 툴 비교: 클로바더빙 vs 타입캐스트 활용법",
-    "category": "AI 툴",
-    "status": "pending"
-  },
-  {
-    "topic": "카카오워크 vs 잔디(Jandi): 한국형 협업 툴의 메신저 기능 및 화상회의 연동성 비교",
-    "category": "생산성",
-    "status": "pending"
-  },
-  {
-    "topic": "국세청 홈택스 및 전자세금계산서 자동화: RPA 툴을 활용한 회계 업무 간소화 가이드",
-    "category": "업무 자동화",
-    "status": "pending"
-  },
-  {
-    "topic": "공공기관 및 금융권 원격근무를 위한 제로 트러스트(Zero Trust) 보안 솔루션 도입 가이드",
-    "category": "보안 · 네트워크",
-    "status": "pending"
   }
 ]
