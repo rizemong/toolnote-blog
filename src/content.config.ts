@@ -11,6 +11,7 @@ const blog = defineCollection({
     updatedDate: z.coerce.date().optional(),
     category: z.string().default('AI 툴'),
     tags: z.array(z.string()).default([]),
+    coverNodes: z.array(z.string()).optional(),
     draft: z.boolean().default(false),
     faq: z
       .array(

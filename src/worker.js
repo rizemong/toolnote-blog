@@ -205,11 +205,11 @@ function parseFrontmatter(raw) {
     if (kv) {
       const key = kv[1];
       let val = kv[2].trim();
-      if (key === 'tags' && val.startsWith('[')) {
+      if ((key === 'tags' || key === 'coverNodes') && val.startsWith('[')) {
         try {
-          meta.tags = JSON.parse(val);
+          meta[key] = JSON.parse(val);
         } catch {
-          meta.tags = [];
+          meta[key] = [];
         }
       } else if (key === 'draft') {
         meta.draft = val === 'true';
@@ -251,7 +251,11 @@ function replaceSourcesInExtraYaml(extraYaml, sources) {
   return kept.join('\n').trim();
 }
 
-function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, draft, extraYaml, sources, body }) {
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, extraYaml, sources, body }) {
+  const cleanCoverNodes = (Array.isArray(coverNodes) ? coverNodes : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 3);
   const lines = [
     '---',
     `title: ${JSON.stringify(title || '제목 없음')}`,
@@ -260,8 +264,11 @@ function serializeMarkdown({ title, description, pubDate, createdAt, category, t
     `createdAt: ${JSON.stringify(createdAt || new Date().toISOString())}`,
     `category: ${JSON.stringify(category || 'AI 툴')}`,
     `tags: [${(tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
-    `draft: ${draft ? 'true' : 'false'}`,
   ];
+  if (cleanCoverNodes.length > 0) {
+    lines.push(`coverNodes: [${cleanCoverNodes.map((n) => JSON.stringify(n)).join(', ')}]`);
+  }
+  lines.push(`draft: ${draft ? 'true' : 'false'}`);
   const finalExtra = Array.isArray(sources) ? replaceSourcesInExtraYaml(extraYaml, sources) : extraYaml;
   if (finalExtra) lines.push(finalExtra);
   lines.push('---', '', (body || '').trim(), '');
@@ -315,6 +322,7 @@ async function listBlogPosts(env) {
         pubDate: meta.pubDate || '',
         category: meta.category || 'AI 툴',
         tags: Array.isArray(meta.tags) ? meta.tags : [],
+        coverNodes: Array.isArray(meta.coverNodes) ? meta.coverNodes : [],
         draft: Boolean(meta.draft),
         extraYaml,
         sources: extractSourcesFromYaml(extraYaml),
@@ -1037,11 +1045,12 @@ const ADMIN_HTML = `<!doctype html>
           </div>
           <div class="field-grid">
             <div class="field"><label for="f-tags">태그 (쉼표로 구분)</label><input type="text" id="f-tags" /></div>
-            <div class="field" style="justify-content:center;">
-              <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;margin-top:1rem;">
-                <input type="checkbox" id="f-draft" /> 임시저장 (블로그에 숨기기)
-              </label>
-            </div>
+            <div class="field"><label for="f-cover-nodes">상단 이미지 VS 항목 (선택, 쉼표로 2~3개 — 비우면 자동)</label><input type="text" id="f-cover-nodes" placeholder="예: 에이닷올, 이음큐브, 톡톡박사" /></div>
+          </div>
+          <div class="field" style="margin-bottom:0.85rem;">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+              <input type="checkbox" id="f-draft" /> 임시저장 (블로그에 숨기기)
+            </label>
           </div>
           <div class="field" style="margin-bottom:0;">
             <div id="capture-sources-box" style="display:none;background:#f4f4f2;border:1px solid var(--line);border-radius:8px;padding:0.85rem 1rem;margin-bottom:0.85rem;">
@@ -1431,6 +1440,7 @@ const ADMIN_HTML = `<!doctype html>
       catSelect.value = p.category;
       el('f-date').value = p.pubDate;
       el('f-tags').value = (p.tags || []).join(', ');
+      el('f-cover-nodes').value = (p.coverNodes || []).join(', ');
       el('f-draft').checked = p.draft;
       el('f-body').value = p.body;
       const srcBox = el('capture-sources-box');
@@ -1679,6 +1689,7 @@ const ADMIN_HTML = `<!doctype html>
           body: JSON.stringify({
             file: currentFile, title: el('f-title').value, description: el('f-desc').value, category: el('f-category').value,
             pubDate: el('f-date').value, tags: el('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+            coverNodes: el('f-cover-nodes').value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 3),
             draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', sources: collectSourcesFromEditor(), body: el('f-body').value,
           }),
         });
