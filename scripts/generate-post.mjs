@@ -226,9 +226,11 @@ async function searchWithTavily(topic, tavilyKey) {
 
   const excludeDomains = [
     'blog.naver.com', 'm.blog.naver.com', 'cafe.naver.com', 'kin.naver.com',
-    'tistory.com', 'brunch.co.kr', 'velog.io', 'medium.com', 'blog.daum.net',
+    'ader.naver.com', 'adcr.naver.com', 'searchad.naver.com', 'smartstore.naver.com',
+    'tistory.com', 'brunch.co.kr', 'velog.io', 'medium.com', 'blog.daum.net', 'tilnote.io',
     'dcinside.com', 'fmkorea.com', 'ruliweb.com', 'clien.net', 'ppomppu.co.kr',
     'youtube.com', 'youtu.be', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com',
+    'coupang.com', 'ad.daum.net', 'googleadservices.com', 'doubleclick.net',
   ];
 
   const attempts = isNewsTopic
@@ -264,6 +266,7 @@ async function searchWithTavily(topic, tavilyKey) {
       for (const r of results) {
         const url = String(r.url || '').trim();
         if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+        if (url.length > 220 || /(?:ader\.|adcr\.|searchad\.|doubleclick\.|googleadservices\.|tilnote\.io)/i.test(url)) continue;
         seen.add(url);
         let host = '';
         try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
