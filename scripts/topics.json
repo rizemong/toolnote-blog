@@ -76,5 +76,30 @@
     "topic": "재택근무 및 원격 접속 환경을 위한 제로트러스트 기반 엔드포인트 보안 솔루션 도입 가이드",
     "category": "보안 · 네트워크",
     "status": "pending"
+  },
+  {
+    "topic": "국내 소상공인을 위한 네이버페이·카카오페이 연동형 PG사 및 결제 자동화 툴 비교",
+    "category": "업무 자동화",
+    "status": "pending"
+  },
+  {
+    "topic": "직장인 문서 작성 시간 단축을 위한 국산 AI 챗봇 및 문서 요약 툴 활용 가이드",
+    "category": "AI 툴",
+    "status": "pending"
+  },
+  {
+    "topic": "대학생과 팀 프로젝트를 위한 실시간 협업 화이트보드 툴 비교: 패들렛 vs 미로",
+    "category": "생산성",
+    "status": "pending"
+  },
+  {
+    "topic": "1인 크리에이터를 위한 국내 고속 웹호스팅 및 CDN 서비스 비교 가이드",
+    "category": "클라우드 · 호스팅",
+    "status": "pending"
+  },
+  {
+    "topic": "중소기업 원격근무 보안 강화를 위한 국산 보안 토큰 및 이중 인증 솔루션 도입",
+    "category": "보안 · 네트워크",
+    "status": "pending"
   }
 ]
