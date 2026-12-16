@@ -229,29 +229,46 @@ function parseFrontmatter(raw) {
   return { meta, extraYaml: extraLines.join('\n').trim(), body };
 }
 
-function replaceSourcesInExtraYaml(extraYaml, sources) {
+function rebuildExtraYaml(extraYaml, { faq, sources }) {
+  const replaceFaq = Array.isArray(faq);
+  const replaceSources = Array.isArray(sources);
   const lines = String(extraYaml || '').split(/\r?\n/);
   const kept = [];
-  let inSources = false;
+  let skipBlock = false;
   for (const line of lines) {
-    if (/^sources:\s*$/.test(line)) { inSources = true; continue; }
-    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inSources = false; }
-    if (!inSources) kept.push(line);
+    if (/^faq:\s*$/.test(line)) { skipBlock = replaceFaq; if (!skipBlock) kept.push(line); continue; }
+    if (/^sources:\s*$/.test(line)) { skipBlock = replaceSources; if (!skipBlock) kept.push(line); continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { skipBlock = false; }
+    if (!skipBlock) kept.push(line);
   }
-  const cleanSources = (Array.isArray(sources) ? sources : [])
-    .map((s) => ({ title: String(s?.title || '').trim(), url: String(s?.url || '').trim() }))
-    .filter((s) => /^https?:\/\//i.test(s.url));
-  if (cleanSources.length > 0) {
-    kept.push('sources:');
-    for (const s of cleanSources) {
-      kept.push(`  - title: ${JSON.stringify(s.title || s.url)}`);
-      kept.push(`    url: ${JSON.stringify(s.url)}`);
+  if (replaceFaq) {
+    const cleanFaq = faq
+      .map((q) => ({ question: String(q?.question || '').trim(), answer: String(q?.answer || '').trim() }))
+      .filter((q) => q.question && q.answer);
+    if (cleanFaq.length > 0) {
+      kept.push('faq:');
+      for (const q of cleanFaq) {
+        kept.push(`  - question: ${JSON.stringify(q.question)}`);
+        kept.push(`    answer: ${JSON.stringify(q.answer)}`);
+      }
+    }
+  }
+  if (replaceSources) {
+    const cleanSources = sources
+      .map((s) => ({ title: String(s?.title || '').trim(), url: String(s?.url || '').trim() }))
+      .filter((s) => /^https?:\/\//i.test(s.url));
+    if (cleanSources.length > 0) {
+      kept.push('sources:');
+      for (const s of cleanSources) {
+        kept.push(`  - title: ${JSON.stringify(s.title || s.url)}`);
+        kept.push(`    url: ${JSON.stringify(s.url)}`);
+      }
     }
   }
   return kept.join('\n').trim();
 }
 
-function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, extraYaml, sources, body }) {
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, extraYaml, faq, sources, body }) {
   const cleanCoverNodes = (Array.isArray(coverNodes) ? coverNodes : [])
     .map((s) => String(s || '').trim())
     .filter(Boolean)
@@ -269,10 +286,38 @@ function serializeMarkdown({ title, description, pubDate, createdAt, category, t
     lines.push(`coverNodes: [${cleanCoverNodes.map((n) => JSON.stringify(n)).join(', ')}]`);
   }
   lines.push(`draft: ${draft ? 'true' : 'false'}`);
-  const finalExtra = Array.isArray(sources) ? replaceSourcesInExtraYaml(extraYaml, sources) : extraYaml;
+  const finalExtra = Array.isArray(faq) || Array.isArray(sources) ? rebuildExtraYaml(extraYaml, { faq, sources }) : extraYaml;
   if (finalExtra) lines.push(finalExtra);
   lines.push('---', '', (body || '').trim(), '');
   return lines.join('\n');
+}
+
+function extractFaqFromYaml(extraYaml) {
+  const list = [];
+  if (!extraYaml) return list;
+  const lines = extraYaml.split(/\r?\n/);
+  let inFaq = false;
+  let cur = null;
+  for (const line of lines) {
+    if (/^faq:\s*$/.test(line)) { inFaq = true; continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inFaq = false; continue; }
+    if (!inFaq) continue;
+    const qMatch = line.match(/^\s*-\s*question:\s*(.+)$/);
+    if (qMatch) {
+      let q = qMatch[1].trim();
+      try { q = JSON.parse(q); } catch {}
+      cur = { question: q, answer: '' };
+      list.push(cur);
+      continue;
+    }
+    const aMatch = line.match(/^\s*answer:\s*(.+)$/);
+    if (aMatch && cur) {
+      let a = aMatch[1].trim();
+      try { a = JSON.parse(a); } catch {}
+      cur.answer = a;
+    }
+  }
+  return list.filter((q) => q.question);
 }
 
 function extractSourcesFromYaml(extraYaml) {
@@ -325,6 +370,7 @@ async function listBlogPosts(env) {
         coverNodes: Array.isArray(meta.coverNodes) ? meta.coverNodes : [],
         draft: Boolean(meta.draft),
         extraYaml,
+        faq: extractFaqFromYaml(extraYaml),
         sources: extractSourcesFromYaml(extraYaml),
         body,
       };
@@ -1071,6 +1117,13 @@ const ADMIN_HTML = `<!doctype html>
           </div>
           <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+              <label style="margin:0;">자주 묻는 질문 (FAQ — 질문·답변 직접 수정, 삭제, 추가 가능)</label>
+              <button type="button" class="btn" id="add-faq-row-btn" style="padding:0.28rem 0.65rem;font-size:0.8rem;">+ 질문 추가</button>
+            </div>
+            <div id="faq-editor-list" style="display:grid;gap:0.65rem;"></div>
+          </div>
+          <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
               <label style="margin:0;">참고 자료 및 출처 (제목·URL 직접 수정, 삭제, 추가 가능)</label>
               <button type="button" class="btn" id="add-source-row-btn" style="padding:0.28rem 0.65rem;font-size:0.8rem;">+ 출처 추가</button>
             </div>
@@ -1457,10 +1510,52 @@ const ADMIN_HTML = `<!doctype html>
         srcBox.style.display = 'none';
         srcLinks.innerHTML = '';
       }
+      renderFaqEditor(Array.isArray(p.faq) ? p.faq : []);
       renderSourcesEditor(Array.isArray(p.sources) ? p.sources : []);
       updatePreview();
       switchTab('editor');
     };
+
+    function renderFaqEditor(list) {
+      const box = el('faq-editor-list');
+      box.innerHTML = '';
+      if (!list || list.length === 0) {
+        box.innerHTML = '<div class="faq-empty" style="font-size:0.84rem;color:var(--muted);padding:0.4rem 0;">등록된 자주 묻는 질문이 없습니다. 오른쪽 위 "+ 질문 추가" 버튼으로 넣을 수 있습니다.</div>';
+        return;
+      }
+      list.forEach((item) => appendFaqRow(item.question || '', item.answer || ''));
+    }
+
+    function appendFaqRow(question = '', answer = '') {
+      const box = el('faq-editor-list');
+      const empty = box.querySelector('.faq-empty');
+      if (empty) empty.remove();
+      const row = document.createElement('div');
+      row.className = 'faq-edit-row';
+      row.style.cssText = 'background:#fafaf9;border:1px solid var(--line);border-radius:8px;padding:0.75rem;display:grid;gap:0.45rem;';
+      row.innerHTML =
+        '<div style="display:flex;gap:0.5rem;align-items:center;">' +
+          '<input type="text" class="faq-q" placeholder="질문을 입력하세요 (예: 무료로 이용할 수 있나요?)" value="' + escapeHtml(question) + '" />' +
+          '<button type="button" class="btn btn-danger" style="padding:0.45rem 0.7rem;white-space:nowrap;">삭제</button>' +
+        '</div>' +
+        '<textarea class="faq-a" rows="2" placeholder="답변을 입력하세요...">' + escapeHtml(answer) + '</textarea>';
+      row.querySelector('button').onclick = () => {
+        row.remove();
+        if (box.querySelectorAll('.faq-edit-row').length === 0) renderFaqEditor([]);
+      };
+      box.appendChild(row);
+    }
+
+    function collectFaqFromEditor() {
+      return Array.from(el('faq-editor-list').querySelectorAll('.faq-edit-row'))
+        .map((row) => ({
+          question: row.querySelector('.faq-q').value.trim(),
+          answer: row.querySelector('.faq-a').value.trim(),
+        }))
+        .filter((q) => q.question && q.answer);
+    }
+
+    el('add-faq-row-btn').onclick = () => appendFaqRow('', '');
 
     function renderSourcesEditor(list) {
       const box = el('sources-editor-list');
@@ -1690,7 +1785,7 @@ const ADMIN_HTML = `<!doctype html>
             file: currentFile, title: el('f-title').value, description: el('f-desc').value, category: el('f-category').value,
             pubDate: el('f-date').value, tags: el('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
             coverNodes: el('f-cover-nodes').value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 3),
-            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', sources: collectSourcesFromEditor(), body: el('f-body').value,
+            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', faq: collectFaqFromEditor(), sources: collectSourcesFromEditor(), body: el('f-body').value,
           }),
         });
         await loadPosts();
