@@ -188,10 +188,10 @@ main {
   background: transparent;
   color: var(--ink-muted);
   font-family: inherit;
-  font-size: 0.88rem;
+  font-size: 0.98rem;
   font-weight: 600;
-  padding: 0.42rem 0.9rem;
-  border-radius: 6px;
+  padding: 0.5rem 1.05rem;
+  border-radius: 7px;
   cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -255,10 +255,10 @@ main {
 
 .featured-visual-num {
   position: relative;
-  font-size: 0.76rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #a1a1aa;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #d4d4d8;
 }
 
 .featured-visual-title {
@@ -277,7 +277,7 @@ main {
 }
 
 .article-category {
-  font-size: 0.78rem;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--accent);
   letter-spacing: -0.01em;
