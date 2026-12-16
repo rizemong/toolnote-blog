@@ -229,7 +229,29 @@ function parseFrontmatter(raw) {
   return { meta, extraYaml: extraLines.join('\n').trim(), body };
 }
 
-function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, draft, extraYaml, body }) {
+function replaceSourcesInExtraYaml(extraYaml, sources) {
+  const lines = String(extraYaml || '').split(/\r?\n/);
+  const kept = [];
+  let inSources = false;
+  for (const line of lines) {
+    if (/^sources:\s*$/.test(line)) { inSources = true; continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inSources = false; }
+    if (!inSources) kept.push(line);
+  }
+  const cleanSources = (Array.isArray(sources) ? sources : [])
+    .map((s) => ({ title: String(s?.title || '').trim(), url: String(s?.url || '').trim() }))
+    .filter((s) => /^https?:\/\//i.test(s.url));
+  if (cleanSources.length > 0) {
+    kept.push('sources:');
+    for (const s of cleanSources) {
+      kept.push(`  - title: ${JSON.stringify(s.title || s.url)}`);
+      kept.push(`    url: ${JSON.stringify(s.url)}`);
+    }
+  }
+  return kept.join('\n').trim();
+}
+
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, draft, extraYaml, sources, body }) {
   const lines = [
     '---',
     `title: ${JSON.stringify(title || '제목 없음')}`,
@@ -240,7 +262,8 @@ function serializeMarkdown({ title, description, pubDate, createdAt, category, t
     `tags: [${(tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
     `draft: ${draft ? 'true' : 'false'}`,
   ];
-  if (extraYaml) lines.push(extraYaml);
+  const finalExtra = Array.isArray(sources) ? replaceSourcesInExtraYaml(extraYaml, sources) : extraYaml;
+  if (finalExtra) lines.push(finalExtra);
   lines.push('---', '', (body || '').trim(), '');
   return lines.join('\n');
 }
@@ -1024,6 +1047,13 @@ const ADMIN_HTML = `<!doctype html>
               <div class="preview-pane" id="f-preview"></div>
             </div>
           </div>
+          <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+              <label style="margin:0;">참고 자료 및 출처 (제목·URL 직접 수정, 삭제, 추가 가능)</label>
+              <button type="button" class="btn" id="add-source-row-btn" style="padding:0.28rem 0.65rem;font-size:0.8rem;">+ 출처 추가</button>
+            </div>
+            <div id="sources-editor-list" style="display:grid;gap:0.5rem;"></div>
+          </div>
         </div>
       </section>
 
@@ -1404,9 +1434,49 @@ const ADMIN_HTML = `<!doctype html>
         srcBox.style.display = 'none';
         srcLinks.innerHTML = '';
       }
+      renderSourcesEditor(Array.isArray(p.sources) ? p.sources : []);
       updatePreview();
       switchTab('editor');
     };
+
+    function renderSourcesEditor(list) {
+      const box = el('sources-editor-list');
+      box.innerHTML = '';
+      if (!list || list.length === 0) {
+        box.innerHTML = '<div class="sources-empty" style="font-size:0.84rem;color:var(--muted);padding:0.4rem 0;">등록된 출처가 없습니다. 오른쪽 위 "+ 출처 추가" 버튼으로 넣을 수 있습니다.</div>';
+        return;
+      }
+      list.forEach((s) => appendSourceRow(s.title || '', s.url || ''));
+    }
+
+    function appendSourceRow(title = '', url = '') {
+      const box = el('sources-editor-list');
+      const empty = box.querySelector('.sources-empty');
+      if (empty) empty.remove();
+      const row = document.createElement('div');
+      row.className = 'source-edit-row';
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 1.3fr auto;gap:0.5rem;align-items:center;';
+      row.innerHTML =
+        '<input type="text" class="src-title" placeholder="출처 제목 (예: 공식 홈페이지)" value="' + escapeHtml(title) + '" />' +
+        '<input type="text" class="src-url" placeholder="https://..." value="' + escapeHtml(url) + '" />' +
+        '<button type="button" class="btn btn-danger" style="padding:0.45rem 0.7rem;white-space:nowrap;">삭제</button>';
+      row.querySelector('button').onclick = () => {
+        row.remove();
+        if (box.querySelectorAll('.source-edit-row').length === 0) renderSourcesEditor([]);
+      };
+      box.appendChild(row);
+    }
+
+    function collectSourcesFromEditor() {
+      return Array.from(el('sources-editor-list').querySelectorAll('.source-edit-row'))
+        .map((row) => ({
+          title: row.querySelector('.src-title').value.trim(),
+          url: row.querySelector('.src-url').value.trim(),
+        }))
+        .filter((s) => /^https?:\\/\\//i.test(s.url));
+    }
+
+    el('add-source-row-btn').onclick = () => appendSourceRow('', '');
 
     window.fetchOgImage = async (pageUrl, hintTitle, btn) => {
       const orig = btn.textContent;
@@ -1596,7 +1666,7 @@ const ADMIN_HTML = `<!doctype html>
           body: JSON.stringify({
             file: currentFile, title: el('f-title').value, description: el('f-desc').value, category: el('f-category').value,
             pubDate: el('f-date').value, tags: el('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
-            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', body: el('f-body').value,
+            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', sources: collectSourcesFromEditor(), body: el('f-body').value,
           }),
         });
         await loadPosts();
