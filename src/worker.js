@@ -443,6 +443,25 @@ function parseGoogleNewsRss(xml) {
   return items;
 }
 
+function isOfficialSourceUrl(rawUrl) {
+  let u;
+  try { u = new URL(String(rawUrl || '').trim()); } catch { return false; }
+  if (!/^https?:$/i.test(u.protocol)) return false;
+  if (rawUrl.length > 200) return false;
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const full = `${host}${u.pathname}${u.search}`.toLowerCase();
+
+  // 1) 정부·공공·교육기관 공식 도메인
+  if (/\.(go\.kr|gov|or\.kr|re\.kr|ac\.kr|edu)$/.test(host)) return true;
+
+  // 2) 언론사·뉴스·위키·블로그·커뮤니티·쇼핑몰·대리점·광고 링크 엄격 제외
+  const blockedHost = /(news|press|media|journal|times|herald|daily|today|ilbo|shinmun|sisa|econ|zdnet|etnews|bloter|aitimes|thelec|yna\.|yonhap|chosun|joongang|donga|hani\.|khan\.|mk\.co\.kr|hankyung|mt\.co\.kr|sedaily|fnnews|edaily|asiae|inews24|dt\.co\.kr|boannews|newspim|newsis|news1|ytn\.|mbc\.|kbs\.|sbs\.|jtbc|ohmynews|eroun|greened|insightkorea|newneek|namu\.wiki|wikipedia|wiki|blog|cafe|tistory|brunch|velog|medium|tilnote|danghh|ajung|ader\.|adcr\.|searchad|doubleclick|googleadservices|coupang|smartstore|gmarket|11st|danawa|enuri|v\.daum\.net|n\.news\.naver|youtube|youtu\.be|reddit|dcinside|fmkorea|clien|ppomppu|ruliweb|instagram|facebook|twitter|x\.com)/i;
+  if (blockedHost.test(host)) return false;
+  if (/(\/news\/articleview|\/article\/|\/articles\/|idxno=|\/news\/read|\/blog\/)/i.test(full)) return false;
+
+  return true;
+}
+
 async function searchWithTavily(topic, tavilyKey) {
   if (!tavilyKey) return null;
   const queries = buildRssQueries(topic);
@@ -493,7 +512,7 @@ async function searchWithTavily(topic, tavilyKey) {
       for (const r of results) {
         const url = String(r.url || '').trim();
         if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
-        if (url.length > 220 || /(?:ader\.|adcr\.|searchad\.|doubleclick\.|googleadservices\.|tilnote\.io)/i.test(url)) continue;
+        if (!isOfficialSourceUrl(url)) continue;
         seen.add(url);
         let host = '';
         try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
@@ -552,13 +571,7 @@ async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-fla
     } catch {}
   }
 
-  for (const it of items) {
-    if (seen.has(it.link) || sources.length >= 4) break;
-    seen.add(it.link);
-    const shortTitle = it.title.length > 60 ? it.title.slice(0, 60) + '…' : it.title;
-    sources.push({ title: it.source ? `${shortTitle} (${it.source})` : shortTitle, url: it.link });
-  }
-
+  // Google 뉴스 RSS는 팩트 조사(notes)에만 활용하고, 공식 사이트 전용 정책에 따라 출처 링크에는 추가하지 않음
   const notes = items
     .map((it, i) => `${i + 1}. [${it.source || '뉴스'}] ${it.title} (${it.pubDate})\n   요약: ${it.desc.slice(0, 260)}`)
     .join('\n');
