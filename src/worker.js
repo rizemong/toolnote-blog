@@ -420,7 +420,54 @@ function parseGoogleNewsRss(xml) {
   return items;
 }
 
-async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-flash', userNotes = '') {
+async function searchWithTavily(topic, tavilyKey) {
+  if (!tavilyKey) return null;
+  const queries = buildRssQueries(topic);
+  const query = queries[0] || String(topic || '').trim().slice(0, 120);
+  try {
+    const res = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: tavilyKey,
+        query,
+        search_depth: 'basic',
+        include_answer: true,
+        max_results: 6,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (results.length === 0 && !data.answer) return null;
+
+    const noteParts = [];
+    if (data.answer) noteParts.push(`[핵심 검색 요약]\n${data.answer}`);
+    results.forEach((r, i) => {
+      const content = String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 450);
+      noteParts.push(`${i + 1}. ${r.title || '참고 문서'} (${r.url})\n   내용: ${content}`);
+    });
+
+    const sources = [];
+    const seen = new Set();
+    for (const r of results) {
+      const url = String(r.url || '').trim();
+      if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      const rawTitle = String(r.title || host || url).trim();
+      const shortTitle = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
+      sources.push({ title: host ? `${shortTitle} (${host})` : shortTitle, url });
+      if (sources.length >= 4) break;
+    }
+    return { notes: noteParts.join('\n\n'), sources };
+  } catch {
+    return null;
+  }
+}
+
+async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-flash', userNotes = '', tavilyKey = '') {
   const userUrls = [...String(userNotes || '').matchAll(/https?:\/\/[^\s<>"')\]]+/gi)].map((m) => m[0]);
   const sources = [];
   const seen = new Set();
@@ -433,6 +480,20 @@ async function researchWithGoogleSearch(topic, _apiKey, _model = 'gemini-3.5-fla
     if (sources.length >= 2) break;
   }
 
+  // 1) Tavily AI 검색 API가 설정되어 있으면 최우선 사용 (공식 홈페이지 + 뉴스 + 본문)
+  if (tavilyKey) {
+    const tv = await searchWithTavily(topic, tavilyKey);
+    if (tv && tv.notes) {
+      for (const s of tv.sources) {
+        if (seen.has(s.url) || sources.length >= 4) break;
+        seen.add(s.url);
+        sources.push(s);
+      }
+      return { notes: tv.notes, sources };
+    }
+  }
+
+  // 2) Tavily 키가 없거나 실패하면 무료 Google 뉴스 한국어 RSS로 자동 대체
   let items = [];
   for (const q of buildRssQueries(topic)) {
     try {
@@ -490,7 +551,7 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
 
   const model = env.GEMINI_MODEL || 'gemini-3.5-flash';
   const userNotes = String(notes || '').trim().slice(0, 6000);
-  const research = await researchWithGoogleSearch(targetTopic, env.GEMINI_API_KEY, model, userNotes);
+  const research = await researchWithGoogleSearch(targetTopic, env.GEMINI_API_KEY, model, userNotes, env.TAVILY_API_KEY || '');
   const userNotesBlock = userNotes
     ? `\n\n[사용자 제공 참고 자료 / 핵심 팩트 - 아래 내용을 최우선 사실로 반영하고, 주제에 언급된 고유 서비스/제품을 다른 의미로 오해하지 마세요]\n${userNotes}\n`
     : '';
@@ -2101,7 +2162,7 @@ export default {
           const trigger = config.enabled
             ? `on:\n  schedule:\n    # kst-config: ${JSON.stringify(config)}\n    - cron: '${cron}'\n  workflow_dispatch:`
             : `on:\n  # kst-config: ${JSON.stringify(config)}\n  workflow_dispatch:`;
-          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
+          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          TAVILY_API_KEY: \${{ secrets.TAVILY_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git push)\n`;
           await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
           return jsonResponse(config);
         }

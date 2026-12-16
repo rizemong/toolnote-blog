@@ -216,7 +216,63 @@ function parseGoogleNewsRss(xml) {
   return items;
 }
 
+async function searchWithTavily(topic, tavilyKey) {
+  if (!tavilyKey) return null;
+  const queries = buildRssQueries(topic);
+  const query = queries[0] || String(topic || '').trim().slice(0, 120);
+  try {
+    const res = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: tavilyKey,
+        query,
+        search_depth: 'basic',
+        include_answer: true,
+        max_results: 6,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (results.length === 0 && !data.answer) return null;
+
+    const noteParts = [];
+    if (data.answer) noteParts.push(`[핵심 검색 요약]\n${data.answer}`);
+    results.forEach((r, i) => {
+      const content = String(r.content || '').replace(/\s+/g, ' ').trim().slice(0, 450);
+      noteParts.push(`${i + 1}. ${r.title || '참고 문서'} (${r.url})\n   내용: ${content}`);
+    });
+
+    const sources = [];
+    const seen = new Set();
+    for (const r of results) {
+      const url = String(r.url || '').trim();
+      if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      const rawTitle = String(r.title || host || url).trim();
+      const shortTitle = rawTitle.length > 60 ? rawTitle.slice(0, 60) + '…' : rawTitle;
+      sources.push({ title: host ? `${shortTitle} (${host})` : shortTitle, url });
+      if (sources.length >= 4) break;
+    }
+    return { notes: noteParts.join('\n\n'), sources };
+  } catch {
+    return null;
+  }
+}
+
 async function researchWithGoogleSearch(topic) {
+  const tavilyKey = process.env.TAVILY_API_KEY || '';
+  if (tavilyKey) {
+    const tv = await searchWithTavily(topic, tavilyKey);
+    if (tv && tv.notes) {
+      console.log(`🔎 Tavily 실시간 웹 검색 완료: ${tv.sources.length}건 참고`);
+      return tv;
+    }
+  }
+
   let items = [];
   for (const q of buildRssQueries(topic)) {
     try {

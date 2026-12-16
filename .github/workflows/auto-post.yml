@@ -25,6 +25,7 @@ jobs:
       - name: Generate new article with Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
         run: node scripts/generate-post.mjs
       - name: Commit and push generated post
