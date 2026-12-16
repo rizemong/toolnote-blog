@@ -97,7 +97,9 @@
   {
     "topic": "1인 크리에이터를 위한 국내 고속 웹호스팅 및 CDN 서비스 비교 가이드",
     "category": "클라우드 · 호스팅",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "creator-webhosting-cdn.md",
+    "generatedAt": "2026-12-16"
   },
   {
     "topic": "중소기업 원격근무 보안 강화를 위한 국산 보안 토큰 및 이중 인증 솔루션 도입",
