@@ -47,5 +47,30 @@
     "status": "done",
     "generatedFile": "canva-vs-miricanvas-comparison-for-krw.md",
     "generatedAt": "2026-12-15"
+  },
+  {
+    "topic": "네이버 스마트스토어와 쿠팡 판매자를 위한 카카오톡 기반 CS 업무 자동화 툴 비교",
+    "category": "업무 자동화",
+    "status": "pending"
+  },
+  {
+    "topic": "챗GPT 플러스 vs 클로드 프로: 국내 업무 문서 작성 및 한국어 번역 성능 실무 비교",
+    "category": "AI 툴",
+    "status": "pending"
+  },
+  {
+    "topic": "국내 소상공인을 위한 네이버 클라우드 플랫폼 vs AWS 호스팅 비용 및 성능 비교",
+    "category": "클라우드 · 호스팅",
+    "status": "pending"
+  },
+  {
+    "topic": "재택근무 및 원격접속 환경 강화를 위한 국산 제로트러스트 보안 솔루션 도입 가이드",
+    "category": "보안 · 네트워크",
+    "status": "pending"
+  },
+  {
+    "topic": "구글 워크스페이스 vs 마이크로소프트 365: 한국 기업 환경에서의 생산성 및 비용 효율성 분석",
+    "category": "생산성",
+    "status": "pending"
   }
 ]
