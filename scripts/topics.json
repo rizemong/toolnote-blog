@@ -47,7 +47,9 @@
   {
     "topic": "원격근무 필수 보안: 랜섬웨어 예방을 위한 기업용 클라우드 백업 솔루션 비교",
     "category": "보안 · 네트워크",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "enterprise-cloud-backup.md",
+    "generatedAt": "2026-12-16"
   },
   {
     "topic": "대학생과 직장인을 위한 국내 원화 결제 기반 캔바(Canva) vs 미리캔버스 기능 비교",
