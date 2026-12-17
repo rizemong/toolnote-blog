@@ -2,7 +2,7 @@
 title: "2026 직장인 AI 문서 요약·작성 툴 추천과 실무 활용 가이드"
 description: "매일 쌓이는 장문 보고서와 PDF 요약부터 이메일·기획안 초안 작성까지 문서 작업 시간을 대폭 단축해 주는 2026년형 국산 및 글로벌 AI 챗봇의 핵심 기능과 실무 활용 꿀팁을 비교 안내합니다."
 pubDate: 2026-12-17
-createdAt: "2026-12-17T03:01:54.724Z"
+createdAt: "2026-12-17T03:10:45.591Z"
 category: "AI 툴"
 tags: ["AI문서요약", "생산성툴", "뤼튼", "클로바X", "코파일럿", "직장인AI"]
 draft: false
@@ -19,11 +19,13 @@ sources:
   - title: "뤼튼(Wrtn)"
     url: "https://wrtn.ai"
   - title: "릴리스 AI(Lilys AI)"
-    url: "https://clova.ai"
+    url: "https://lilys.ai"
   - title: "OpenAI ChatGPT"
     url: "https://openai.com/chatgpt"
   - title: "Anthropic Claude"
     url: "https://www.anthropic.com/claude"
+  - title: "네이버 클로바(CLOVA)"
+    url: "https://clova.ai"
 ---
 
 ## 매일 반복되는 문서 업무, AI 챗봇으로 해결할 수 있을까?
@@ -92,9 +94,9 @@ Microsoft Copilot은 Word, Excel, PowerPoint, Outlook, Teams 등 직장인이 �
 
 AI 도구를 단순 챗봇으로 쓰지 않고 업무 프로세스에 연결하면 칼퇴를 돕는 실무 워크플로우가 완성됩니다.
 
-### 1단계: 수집 및 자료 요약 (자료 파악 시간 70% 단축)
+### 1단계: 수집 및 자료 요약 (자료 파악 시간 대폭 단축)
 * 대용량 PDF나 관련 웹 URL을 **릴리스 AI** 또는 **Claude**에 입력합니다.
-* 프롬프트 입력: `"이 문서의 1) 핵심 요약 3줄, 2) 주요 수치 데이터, 3) 시사점을 구분하여 정형화된 마크다 표로 정리해 줘."`
+* 프롬프트 입력: `"이 문서의 1) 핵심 요약 3줄, 2) 주요 수치 데이터, 3) 시사점을 구분하여 정형화된 마크다운 표로 정리해 줘."`
 
 ### 2단계: 구조화 및 초안 생성 (글짓기 스트레스 해소)
 * 요약된 내용을 바탕으로 **뤼튼**이나 **ChatGPT**에 초안 생성을 요청합니다.
