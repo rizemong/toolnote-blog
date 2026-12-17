@@ -29,55 +29,76 @@ const picks = (infographic?.picks || []).slice(0, 3);
 
 {
   mode === 'summary' && (metrics.length > 0 || pros.length > 0 || cons.length > 0) && (
-    <section class="info-visual-box" aria-label="핵심 비주얼 요약">
-      <div class="info-visual-head">
-        <span class="info-visual-badge">VISUAL SUMMARY</span>
-        <strong class="info-visual-title">30초 핵심 요약 인포그래픽</strong>
+    <section class="info-visual-box" id="info-summary-box" aria-label="핵심 비주얼 요약">
+      <div class="info-visual-head info-visual-head-toggle">
+        <div class="info-visual-head-left">
+          <span class="info-visual-badge">VISUAL SUMMARY</span>
+          <strong class="info-visual-title">30초 핵심 요약 인포그래픽</strong>
+        </div>
+        <button type="button" class="info-toggle-btn" id="info-summary-toggle" aria-expanded="false">
+          펼쳐보기 ▾
+        </button>
       </div>
 
-      {metrics.length > 0 && (
-        <div class="info-metrics">
-          {metrics.map((m) => {
-            const pct = Math.max(8, Math.min(100, Math.round(Number(m.score) || 0)));
-            return (
-              <div class="info-metric-row">
-                <div class="info-metric-top">
-                  <span class="info-metric-label">{m.label}</span>
-                  <span class="info-metric-val">{m.value}</span>
+      <div class="info-visual-body" id="info-summary-body">
+        {metrics.length > 0 && (
+          <div class="info-metrics">
+            {metrics.map((m) => {
+              const pct = Math.max(8, Math.min(100, Math.round(Number(m.score) || 0)));
+              return (
+                <div class="info-metric-row">
+                  <div class="info-metric-top">
+                    <span class="info-metric-label">{m.label}</span>
+                    <span class="info-metric-val">{m.value}</span>
+                  </div>
+                  <div class="info-bar-track">
+                    <div class="info-bar-fill" style={`width: ${pct}%`} />
+                  </div>
                 </div>
-                <div class="info-bar-track">
-                  <div class="info-bar-fill" style={`width: ${pct}%`} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
 
-      {(pros.length > 0 || cons.length > 0) && (
-        <div class="info-pros-cons">
-          {pros.length > 0 && (
-            <div class="info-pc-card info-pc-pro">
-              <div class="info-pc-head">핵심 장점</div>
-              <ul>
-                {pros.map((item) => (
-                  <li>{item}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {cons.length > 0 && (
-            <div class="info-pc-card info-pc-con">
-              <div class="info-pc-head">주의할 점 · 한계</div>
-              <ul>
-                {cons.map((item) => (
-                  <li>{item}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+        {(pros.length > 0 || cons.length > 0) && (
+          <div class="info-pros-cons">
+            {pros.length > 0 && (
+              <div class="info-pc-card info-pc-pro">
+                <div class="info-pc-head">핵심 장점</div>
+                <ul>
+                  {pros.map((item) => (
+                    <li>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {cons.length > 0 && (
+              <div class="info-pc-card info-pc-con">
+                <div class="info-pc-head">주의할 점 · 한계</div>
+                <ul>
+                  {cons.map((item) => (
+                    <li>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <script is:inline>
+        (() => {
+          const box = document.getElementById('info-summary-box');
+          const btn = document.getElementById('info-summary-toggle');
+          if (!box || !btn) return;
+          const toggle = () => {
+            const open = box.classList.toggle('is-open');
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            btn.textContent = open ? '접기 ▴' : '펼쳐보기 ▾';
+          };
+          btn.addEventListener('click', toggle);
+        })();
+      </script>
     </section>
   )
 }

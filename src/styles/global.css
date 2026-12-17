@@ -1374,3 +1374,100 @@ main {
     grid-template-columns: 1fr;
   }
 }
+
+/* 모바일 상단 슬림화 & 인포그래픽 접기/펼치기 */
+.info-visual-head-toggle {
+  justify-content: space-between;
+}
+
+.info-visual-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.info-toggle-btn {
+  display: none;
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .article-header {
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .article-desc {
+    font-size: 0.96rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .cover-graphic {
+    padding: 0.95rem 1.1rem;
+    margin: 0.85rem 0 1.15rem;
+    min-height: auto;
+  }
+
+  .cover-content-grid {
+    gap: 0.75rem;
+  }
+
+  .cover-title,
+  .cover-tags {
+    display: none;
+  }
+
+  .cover-rich-svg {
+    max-height: 76px;
+  }
+
+  .cover-compare-diagram {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .compare-node-card {
+    padding: 0.4rem 0.7rem;
+  }
+
+  .compare-node-text {
+    font-size: 0.8rem;
+  }
+
+  .info-visual-box {
+    margin: 0.9rem 0 1.35rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .info-visual-box:not(.is-open) .info-visual-head {
+    margin-bottom: 0;
+  }
+
+  .info-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .info-visual-box:not(.is-open) .info-visual-body {
+    display: none;
+  }
+
+  .info-visual-box.is-open .info-visual-body {
+    display: block;
+    margin-top: 0.9rem;
+  }
+}
