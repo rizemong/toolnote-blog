@@ -1306,6 +1306,14 @@ const ADMIN_HTML = `<!doctype html>
           <div class="field"><label for="site-title">블로그 이름</label><input type="text" id="site-title" /></div>
           <div class="field"><label for="site-desc">블로그 한 줄 소개</label><input type="text" id="site-desc" /></div>
           <div class="field"><label for="site-author">작성자 이름</label><input type="text" id="site-author" /></div>
+          <div style="border-top:1px solid var(--line);margin:1.25rem 0 1rem;padding-top:1rem;">
+            <strong style="font-size:0.95rem;">구글 · 네이버 검색 등록 (소유권 인증)</strong>
+            <p style="margin:0.25rem 0 0.85rem;font-size:0.84rem;color:var(--muted);">
+              구글 서치콘솔·네이버 서치어드바이저에서 받은 HTML 메타 태그 통째로 또는 content 코드만 붙여넣으세요. (사이트맵: <code>/sitemap-index.xml</code>, RSS: <code>/rss.xml</code>)
+            </p>
+            <div class="field"><label for="site-google-verify">구글 서치콘솔 인증 코드 (google-site-verification)</label><input type="text" id="site-google-verify" placeholder="예: abc123... 또는 <meta name=...>" /></div>
+            <div class="field"><label for="site-naver-verify">네이버 서치어드바이저 인증 코드 (naver-site-verification)</label><input type="text" id="site-naver-verify" placeholder="예: 1234abcd... 또는 <meta name=...>" /></div>
+          </div>
           <button type="button" class="btn btn-primary" id="save-site-btn">설정 저장</button>
         </div>
       </section>
@@ -2012,6 +2020,8 @@ const ADMIN_HTML = `<!doctype html>
       el('site-title').value = cfg.title || '';
       el('site-desc').value = cfg.description || '';
       el('site-author').value = cfg.author || '';
+      el('site-google-verify').value = cfg.googleVerify || '';
+      el('site-naver-verify').value = cfg.naverVerify || '';
       el('ads-id').value = cfg.adsenseId || '';
       el('ads-enabled').checked = Boolean(cfg.adsenseEnabled);
       const label = cfg.adsenseEnabled ? '표시 중' : '숨김';
@@ -2019,11 +2029,22 @@ const ADMIN_HTML = `<!doctype html>
       el('stat-ads').textContent = label;
     }
 
+    function extractMetaContent(v) {
+      const s = String(v || '').trim();
+      const m = s.match(/content\\s*=\\s*["']([^"']+)["']/i);
+      return m ? m[1].trim() : s;
+    }
+
     el('save-ads-btn').onclick = async () => {
       try {
         await apiJson('/site', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: el('site-title').value, description: el('site-desc').value, author: el('site-author').value, adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked }),
+          body: JSON.stringify({
+            title: el('site-title').value, description: el('site-desc').value, author: el('site-author').value,
+            googleVerify: extractMetaContent(el('site-google-verify').value),
+            naverVerify: extractMetaContent(el('site-naver-verify').value),
+            adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked,
+          }),
         });
         await loadSiteAndAds();
         toast('광고 설정이 저장되었습니다. (약 1분 내 반영)');
@@ -2034,9 +2055,15 @@ const ADMIN_HTML = `<!doctype html>
       try {
         await apiJson('/site', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: el('site-title').value.trim(), description: el('site-desc').value.trim(), author: el('site-author').value.trim(), adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked }),
+          body: JSON.stringify({
+            title: el('site-title').value.trim(), description: el('site-desc').value.trim(), author: el('site-author').value.trim(),
+            googleVerify: extractMetaContent(el('site-google-verify').value),
+            naverVerify: extractMetaContent(el('site-naver-verify').value),
+            adsenseId: el('ads-id').value.trim(), adsenseEnabled: el('ads-enabled').checked,
+          }),
         });
-        toast('블로그 설정이 저장되었습니다. (약 1분 내 반영)');
+        await loadSiteAndAds();
+        toast('블로그 및 검색 인증 설정이 저장되었습니다. (약 1분 내 반영)');
       } catch (e) { toast(e.message, true); }
     };
 
@@ -2486,12 +2513,16 @@ export default {
           const authorM = raw.match(/SITE_AUTHOR\s*=\s*(['"`])([\s\S]*?)\1/);
           const adsIdM = raw.match(/ADSENSE_CLIENT_ID\s*=\s*[^'"`\n]*?(['"`])([\s\S]*?)\1/);
           const adsEnM = raw.match(/ADSENSE_ENABLED\s*=\s*(true|false)/);
+          const gVerM = raw.match(/GOOGLE_SITE_VERIFICATION\s*=\s*(['"`])([\s\S]*?)\1/);
+          const nVerM = raw.match(/NAVER_SITE_VERIFICATION\s*=\s*(['"`])([\s\S]*?)\1/);
           return jsonResponse({
             title: titleM ? titleM[2] : '툴노트 (ToolNote)',
             description: descM ? descM[2] : '',
             author: authorM ? authorM[2] : '툴노트 에디터',
             adsenseId: adsIdM ? adsIdM[2] : '',
             adsenseEnabled: adsEnM ? adsEnM[1] === 'true' : false,
+            googleVerify: gVerM ? gVerM[2] : '',
+            naverVerify: nVerM ? nVerM[2] : '',
           });
         }
 
@@ -2499,12 +2530,16 @@ export default {
           const body = await request.json();
           const adsId = String(body.adsenseId || '').trim();
           const adsEnabled = Boolean(body.adsenseEnabled && adsId);
+          const gVer = String(body.googleVerify || '').trim();
+          const nVer = String(body.naverVerify || '').trim();
           const ts = `export const SITE_TITLE = ${JSON.stringify(String(body.title || '툴노트 (ToolNote)'))};
 export const SITE_DESCRIPTION = ${JSON.stringify(String(body.description || ''))};
 export const SITE_AUTHOR = ${JSON.stringify(String(body.author || '툴노트 에디터'))};
 export const SITE_LOCALE = 'ko_KR';
 export const ADSENSE_CLIENT_ID = import.meta.env.PUBLIC_ADSENSE_ID || ${JSON.stringify(adsId)};
 export const ADSENSE_ENABLED = ${adsEnabled ? 'true' : 'false'} && Boolean(ADSENSE_CLIENT_ID);
+export const GOOGLE_SITE_VERIFICATION = ${JSON.stringify(gVer)};
+export const NAVER_SITE_VERIFICATION = ${JSON.stringify(nVer)};
 `;
           await ghPutFile('src/consts.ts', ts, 'Update site & AdSense config', env);
           return jsonResponse({ ok: true });

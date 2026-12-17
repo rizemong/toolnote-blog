@@ -6,3 +6,5 @@ export const SITE_LOCALE = 'ko_KR';
 export const ADSENSE_CLIENT_ID = import.meta.env.PUBLIC_ADSENSE_ID || '';
 export const ADSENSE_ENABLED =
   import.meta.env.PUBLIC_ADSENSE_ENABLED === 'true' && Boolean(ADSENSE_CLIENT_ID);
+export const GOOGLE_SITE_VERIFICATION = '';
+export const NAVER_SITE_VERIFICATION = '';

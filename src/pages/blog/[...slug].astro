@@ -6,16 +6,26 @@ import CoverGraphic from '../../components/CoverGraphic.astro';
 import { SITE_TITLE, SITE_AUTHOR } from '../../consts';
 
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
-  return posts
+  const posts = (await getCollection('blog'))
     .filter((post) => !post.data.draft)
-    .map((post) => ({
+    .sort((a, b) => {
+      const aTime = (a.data.createdAt ?? a.data.pubDate).valueOf();
+      const bTime = (b.data.createdAt ?? b.data.pubDate).valueOf();
+      return bTime - aTime;
+    });
+  return posts.map((post) => {
+    const others = posts.filter((p) => p.id !== post.id);
+    const sameCat = others.filter((p) => p.data.category === post.data.category);
+    const diffCat = others.filter((p) => p.data.category !== post.data.category);
+    const relatedPosts = [...sameCat, ...diffCat].slice(0, 3);
+    return {
       params: { slug: post.id },
-      props: { post },
-    }));
+      props: { post, relatedPosts },
+    };
+  });
 }
 
-const { post } = Astro.props;
+const { post, relatedPosts = [] } = Astro.props;
 const { Content, headings } = await render(post);
 
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
@@ -173,6 +183,23 @@ if (post.data.faq && post.data.faq.length > 0) {
       }
 
       <AdSlot label="본문 하단 광고 영역" />
+
+      {
+        relatedPosts.length > 0 && (
+          <section class="related-section" aria-label="함께 읽으면 좋은 글">
+            <h2 class="related-heading">함께 읽으면 좋은 글</h2>
+            <div class="related-grid">
+              {relatedPosts.map((item) => (
+                <a href={`/blog/${item.id}/`} class="related-card">
+                  <span class="related-cat">{item.data.category}</span>
+                  <strong class="related-title">{item.data.title}</strong>
+                  <span class="related-date">{formatDate(item.data.pubDate)}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )
+      }
     </article>
 
     {
