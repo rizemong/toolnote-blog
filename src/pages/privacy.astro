@@ -1,22 +1,49 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { SITE_TITLE } from '../consts';
+import { SITE_TITLE, SITE_AUTHOR } from '../consts';
 ---
 
 <BaseLayout title="개인정보처리방침" description={`${SITE_TITLE} 개인정보처리방침 및 쿠키 안내`}>
   <article class="page-sheet prose">
     <h1 style="margin-top: 0;">개인정보처리방침</h1>
     <p>
-      <strong>{SITE_TITLE}</strong>는 방문자의 개인정보를 중요하게 생각하며 관련 법령을 준수합니다.
+      <strong>{SITE_TITLE}</strong>(운영: {SITE_AUTHOR}, 이하 ‘본 사이트’)는 방문자의 개인정보를
+      소중히 여기며 「개인정보 보호법」 등 관련 법령을 준수합니다.
     </p>
 
-    <h2>1. 수집하는 정보</h2>
-    <p>
-      본 사이트는 별도의 회원가입 없이 이용할 수 있으며, 서비스 개선 및 트래픽 분석을 위해
-      방문 기록(쿠키, 접속 로그 등)이 자동으로 수집될 수 있습니다.
-    </p>
+    <h2>1. 수집하는 정보 및 이용 목적</h2>
+    <p>본 사이트는 별도의 회원가입 없이 이용할 수 있으며, 아래의 최소 정보만 처리합니다.</p>
+    <ul>
+      <li>
+        <strong>문의·방명록 작성 시</strong>: 이름(닉네임), 연락처(선택 입력), 문의 내용,
+        작성자 본인 삭제용 비밀번호(SHA-256 단방향 암호화 저장) — 문의 답변 및 작성자 본인 확인 목적
+      </li>
+      <li>
+        <strong>자동 도배·스팸 방지</strong>: 문의·방명록 등록 시 접속 IP 주소 — 단기 도배 차단 목적
+        (<strong>60초 후 자동 파기</strong>)
+      </li>
+      <li>
+        <strong>비식별 통계 및 편의 기능</strong>: 개인을 식별할 수 없는 페이지별 조회수·검색 유입
+        경로 집계, 글 추천/비추천 중복 방지용 브라우저 로컬 저장소(<code>localStorage</code>)
+      </li>
+    </ul>
 
-    <h2>2. Google AdSense 및 쿠키 사용 안내</h2>
+    <h2>2. 개인정보의 보유 기간 및 파기</h2>
+    <ul>
+      <li>
+        문의·방명록에 등록된 글은 작성자가 설정한 비밀번호로 <a href="/contact">문의하기</a>
+        페이지에서 <strong>언제든지 직접 즉시 삭제</strong>할 수 있습니다.
+      </li>
+      <li>
+        별도의 삭제 요청이 접수되거나 운영 목적이 달성된 경우 해당 정보는 지체 없이 복구 불가능한
+        방식으로 파기합니다.
+      </li>
+      <li>
+        스팸 방지용 IP 기록은 저장 후 60초가 지나면 시스템에서 자동 만료·삭제됩니다.
+      </li>
+    </ul>
+
+    <h2>3. Google AdSense 및 제3자 쿠키 안내</h2>
     <p>
       본 사이트는 Google AdSense 등 제3자 광고 서비스를 사용할 수 있습니다.
       Google을 포함한 제3자 공급업체는 사용자의 이전 웹사이트 방문 기록을 기반으로
@@ -25,12 +52,23 @@ import { SITE_TITLE } from '../consts';
     <p>
       사용자는 <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">Google 광고 설정</a>에서
       맞춤형 광고를 사용 중지하거나, <a href="https://www.aboutads.info/choices/" target="_blank" rel="noopener noreferrer">aboutads.info</a>를
-      통해 제3자 공급업체의 쿠키 사용을 거부할 수 있습니다.
+      통해 제3자 공급업체의 쿠키 사용을 거부할 수 있습니다. 또한 브라우저 설정을 통해 쿠키 저장을
+      거부하거나 삭제할 수 있습니다.
     </p>
 
-    <h2>3. 문의처</h2>
+    <h2>4. 외부 링크 및 제3자 웹사이트</h2>
     <p>
-      개인정보와 관련된 문의는 <a href="/contact">문의하기</a> 페이지를 통해 연락해 주세요.
+      본 사이트의 아티클에는 참고용 외부 공식 웹사이트 링크가 포함될 수 있습니다. 외부 사이트로
+      이동한 이후의 개인정보 처리에 대해서는 해당 사이트의 개인정보처리방침이 적용됩니다.
+    </p>
+
+    <h2>5. 개인정보 보호 문의처 및 시행일</h2>
+    <p>
+      개인정보 열람·정정·삭제 요청 및 관련 문의는 <a href="/contact">문의하기</a> 페이지(비공개 설정 가능)를
+      통해 연락해 주시면 확인 후 신속히 처리하겠습니다.
+    </p>
+    <p style="color: var(--ink-muted); font-size: 0.9rem;">
+      운영자: {SITE_AUTHOR} · 시행일자: 2026년 12월 17일
     </p>
   </article>
 </BaseLayout>
