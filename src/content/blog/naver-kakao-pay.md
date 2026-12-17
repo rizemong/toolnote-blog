@@ -2,28 +2,10 @@
 title: "국내 소상공인을 위한 네이버페이·카카오페이 연동형 PG사 및 결제 자동화 툴 심층 비교"
 description: "2026년 최신 기준, 국내 소상공인을 위한 네이버페이와 카카오페이의 PG 결제 연동 및 자동화 툴을 비교하고 현장 활용 가이드를 제공합니다."
 pubDate: 2026-12-17
-createdAt: "2026-12-17T03:28:06.522Z"
+createdAt: "2026-12-17T03:28:23.859Z"
 category: "업무 자동화"
 tags: ["결제자동화", "소상공인", "네이버페이", "카카오페이", "PG사비교"]
 draft: false
-faq:
-  - question: "네이버페이 Npay 커넥트 단말기의 수수료 지원 대상은 어떻게 되나요?"
-    answer: "국세청 기준 영세 및 중소 등급의 가맹점에 해당하며, 커넥트 단말기 내 QR, 삼성페이, 페이스사인 등을 통한 Npay 머니·포인트 현장결제 수수료를 지원받을 수 있습니다."
-  - question: "온라인 영세·중소 가맹점도 네이버페이 수수료 지원을 받을 수 있나요?"
-    answer: "네, 네이버페이 온라인 및 예약·주문 가맹점 중 국세청 등급 기준 영세·중소 판매자에 해당할 경우, 별도 신청 없이 프로모션 기간 동안 발생한 수수료를 환급 또는 지원받을 수 있습니다."
-  - question: "카카오페이는 소상공인을 위해 어떤 상생 활동을 진행하고 있나요?"
-    answer: "카카오페이는 가수 션의 유튜브 채널과 협력하여 소상공인 지원을 위한 온·오프라인 기부 마라톤 캠페인 '2026 LONG RUN' 등을 개최하며 상생 행보를 이어가고 있습니다."
-  - question: "소상공인 디지털 전환을 위해 금융권과 네이버페이가 협력하는 내용은 무엇인가요?"
-    answer: "네이버페이, KB국민은행, 한국정보통신(KICC), 이지샵 등 4사가 업무협약을 맺고 'Npay 커넥트'를 기반으로 결제부터 사업관리, 금융서비스까지 하나로 잇는 소상공인 지원 생태계를 구축하고 있습니다."
-sources:
-  - title: "네이버, 페이 서비스의 모든 가치 담은 ‘네이버페이’ 서비스 시작 l NAVER Corp. (navercorp.com)"
-    url: "https://navercorp.com/media/pressReleasesDetail?seq=29099"
-  - title: "딸을 위한 사업부터, 1인 기업, 지구 반대편을 생각한 사업까지. 소상공인 사장님과 손님을 사이좋게💛 모든… (kakaocorp.com)"
-    url: "https://www.kakaocorp.com/page/detail/11409"
-  - title: "네이버페이(Npay), 여름 휴가철 맞아 온·오프라인 영세 가맹점 수수료 지원 l NAVER Corp. (navercorp.com)"
-    url: "https://www.navercorp.com/media/pressReleasesDetail?seq=10034499"
-  - title: "네이버페이(Npay), 설 연휴 맞아 영세·중소 가맹점 오프라인 결제수수료 무료 지원...소상공인과의 상생 … (navercorp.com)"
-    url: "https://www.navercorp.com/media/pressReleasesDetail?seq=34334"
 infographic:
   metrics:
     - label: "수수료 지원 혜택"
@@ -50,6 +32,24 @@ infographic:
       recommendation: "네이버페이 영세·중소 가맹점 수수료 지원 대상 여부를 확인하고 비용 절감을 도모할 것"
     - audience: "종합적인 사업 관리와 자금 조달이 필요한 초기 창업자"
       recommendation: "결제부터 사업관리, 보증부 대출 지원까지 연결되는 제휴 생태계를 활용할 것"
+faq:
+  - question: "네이버페이 Npay 커넥트 단말기의 수수료 지원 대상은 어떻게 되나요?"
+    answer: "국세청 기준 영세 및 중소 등급의 가맹점에 해당하며, 커넥트 단말기 내 QR, 삼성페이, 페이스사인 등을 통한 Npay 머니·포인트 현장결제 수수료를 지원받을 수 있습니다."
+  - question: "온라인 영세·중소 가맹점도 네이버페이 수수료 지원을 받을 수 있나요?"
+    answer: "네, 네이버페이 온라인 및 예약·주문 가맹점 중 국세청 등급 기준 영세·중소 판매자에 해당할 경우, 별도 신청 없이 프로모션 기간 동안 발생한 수수료를 환급 또는 지원받을 수 있습니다."
+  - question: "카카오페이는 소상공인을 위해 어떤 상생 활동을 진행하고 있나요?"
+    answer: "카카오페이는 가수 션의 유튜브 채널과 협력하여 소상공인 지원을 위한 온·오프라인 기부 마라톤 캠페인 '2026 LONG RUN' 등을 개최하며 상생 행보를 이어가고 있습니다."
+  - question: "소상공인 디지털 전환을 위해 금융권과 네이버페이가 협력하는 내용은 무엇인가요?"
+    answer: "네이버페이, KB국민은행, 한국정보통신(KICC), 이지샵 등 4사가 업무협약을 맺고 'Npay 커넥트'를 기반으로 결제부터 사업관리, 금융서비스까지 하나로 잇는 소상공인 지원 생태계를 구축하고 있습니다."
+sources:
+  - title: "네이버, 페이 서비스의 모든 가치 담은 ‘네이버페이’ 서비스 시작 l NAVER Corp. (navercorp.com)"
+    url: "https://navercorp.com/media/pressReleasesDetail?seq=29099"
+  - title: "딸을 위한 사업부터, 1인 기업, 지구 반대편을 생각한 사업까지. 소상공인 사장님과 손님을 사이좋게💛 모든… (kakaocorp.com)"
+    url: "https://www.kakaocorp.com/page/detail/11409"
+  - title: "네이버페이(Npay), 여름 휴가철 맞아 온·오프라인 영세 가맹점 수수료 지원 l NAVER Corp. (navercorp.com)"
+    url: "https://www.navercorp.com/media/pressReleasesDetail?seq=10034499"
+  - title: "네이버페이(Npay), 설 연휴 맞아 영세·중소 가맹점 오프라인 결제수수료 무료 지원...소상공인과의 상생 … (navercorp.com)"
+    url: "https://www.navercorp.com/media/pressReleasesDetail?seq=34334"
 ---
 
 국내 소상공인들이 오프라인 매장 운영과 온라인 판로 개척 과정에서 가장 주목해야 할 요소는 결제 수수료 부담 완화와 디지털 전환입니다. 네이버페이와 카카오페이는 단순 간편결제 제공을 넘어, 소상공인과의 상생을 위한 수수료 환급 프로그램과 대출·사업관리 연계 서비스를 강화하고 있습니다.
