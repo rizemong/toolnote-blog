@@ -97,6 +97,12 @@ const ogImage = new URL('/og-default.png', Astro.site).toString();
           <a href="/about">소개</a>
           <a href="/contact">문의</a>
           <a href="/rss.xml">RSS</a>
+          <button type="button" class="nav-search-btn" id="open-search-btn" aria-label="글 검색">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+            <span>검색</span>
+          </button>
           {
             import.meta.env.DEV && (
               <a href="http://localhost:4322" target="_blank" style="color: var(--accent); font-weight: 700;">
@@ -125,5 +131,91 @@ const ogImage = new URL('/og-default.png', Astro.site).toString();
         </div>
       </div>
     </footer>
+    <div class="search-modal" id="search-modal" hidden>
+      <div class="search-backdrop" id="search-backdrop"></div>
+      <div class="search-dialog" role="dialog" aria-modal="true" aria-label="아티클 검색">
+        <div class="search-head">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="global-search-input" placeholder="제목, 카테고리, 태그로 검색하세요..." autocomplete="off" />
+          <button type="button" class="search-close-btn" id="close-search-btn" aria-label="닫기">ESC</button>
+        </div>
+        <div class="search-results" id="global-search-results"></div>
+      </div>
+    </div>
+
+    <script is:inline>
+      (() => {
+        const modal = document.getElementById('search-modal');
+        const openBtn = document.getElementById('open-search-btn');
+        const closeBtn = document.getElementById('close-search-btn');
+        const backdrop = document.getElementById('search-backdrop');
+        const input = document.getElementById('global-search-input');
+        const resultsEl = document.getElementById('global-search-results');
+        if (!modal || !openBtn || !input || !resultsEl) return;
+
+        let cache = null;
+        const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        const render = (q) => {
+          if (!cache) return;
+          const kw = String(q || '').trim().toLowerCase();
+          const list = kw
+            ? cache.filter((p) =>
+                (p.title || '').toLowerCase().includes(kw) ||
+                (p.description || '').toLowerCase().includes(kw) ||
+                (p.category || '').toLowerCase().includes(kw) ||
+                (p.tags || []).some((t) => String(t).toLowerCase().includes(kw))
+              )
+            : cache.slice(0, 6);
+
+          if (list.length === 0) {
+            resultsEl.innerHTML = '<div class="search-empty">검색 결과가 없습니다. 다른 키워드로 입력해 보세요.</div>';
+            return;
+          }
+          resultsEl.innerHTML = list.slice(0, 10).map((p) =>
+            '<a class="search-item" href="/blog/' + encodeURIComponent(p.slug) + '/">' +
+              '<div class="search-item-meta"><span class="search-item-cat">' + esc(p.category) + '</span><span>' + esc(p.pubDate) + '</span></div>' +
+              '<strong class="search-item-title">' + esc(p.title) + '</strong>' +
+            '</a>'
+          ).join('');
+        };
+
+        const open = async () => {
+          modal.hidden = false;
+          document.body.style.overflow = 'hidden';
+          input.value = '';
+          input.focus();
+          if (!cache) {
+            resultsEl.innerHTML = '<div class="search-empty">글 목록을 불러오는 중...</div>';
+            try {
+              const res = await fetch('/search.json');
+              cache = await res.json();
+            } catch {
+              cache = [];
+            }
+          }
+          render('');
+        };
+
+        const close = () => {
+          modal.hidden = true;
+          document.body.style.overflow = '';
+        };
+
+        openBtn.addEventListener('click', open);
+        closeBtn?.addEventListener('click', close);
+        backdrop?.addEventListener('click', close);
+        input.addEventListener('input', (e) => render(e.target.value));
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !modal.hidden) close();
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            modal.hidden ? open() : close();
+          }
+        });
+      })();
+    </script>
   </body>
 </html>
