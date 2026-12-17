@@ -82,7 +82,9 @@
   {
     "topic": "국내 소상공인을 위한 네이버페이·카카오페이 연동형 PG사 및 결제 자동화 툴 비교",
     "category": "업무 자동화",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "naver-kakao-pay.md",
+    "generatedAt": "2026-12-17"
   },
   {
     "topic": "직장인 문서 작성 시간 단축을 위한 국산 AI 챗봇 및 문서 요약 툴 활용 가이드",
