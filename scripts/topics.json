@@ -87,7 +87,9 @@
   {
     "topic": "직장인 문서 작성 시간 단축을 위한 국산 AI 챗봇 및 문서 요약 툴 활용 가이드",
     "category": "AI 툴",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "korean-ai-document.md",
+    "generatedAt": "2026-12-17"
   },
   {
     "topic": "대학생과 팀 프로젝트를 위한 실시간 협업 화이트보드 툴 비교: 패들렛 vs 미로",
