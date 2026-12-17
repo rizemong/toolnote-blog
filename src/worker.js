@@ -192,7 +192,7 @@ function parseFrontmatter(raw) {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (/^(faq|sources):\s*$/.test(line)) {
+    if (/^(faq|sources|infographic):\s*$/.test(line)) {
       extraLines.push(line);
       i++;
       while (i < lines.length && (/^\s+/.test(lines[i]) || lines[i].trim() === '')) {
@@ -730,7 +730,8 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
    - 서비스/기능별 심층 분석 (핵심 장점, 실제 아쉬운 점/한계, 실생활·실무 활용 예시)
    - 상황별 추천 대상 & 이용 전 체크리스트
 4. FAQ: 독자가 실제로 궁금해할 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
-5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요. 본문 안에 확인되지 않은 URL을 임의로 적지 마세요.`;
+5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하고, 본문 중간에 독자가 꼭 봐야 할 핵심 팁 1~2개는 인용 콜아웃(\`> **핵심 포인트:** ...\`)으로 강조하세요. 본문 안에 확인되지 않은 URL을 임의로 적지 마세요.
+6. 인포그래픽(infographic): 글의 핵심을 시각화할 수 있도록 metrics(3~4개 항목, 0~100 상대 점수 및 짧은 요약값), pros(핵심 장점 3개), cons(주의할 점·한계 3개), picks(상황별 추천 3개)를 반드시 채우세요.`;
 
   const data = await callGeminiWithFallback(
     {
@@ -754,9 +755,40 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
                 required: ['question', 'answer'],
               },
             },
+            infographic: {
+              type: 'OBJECT',
+              properties: {
+                metrics: {
+                  type: 'ARRAY',
+                  items: {
+                    type: 'OBJECT',
+                    properties: {
+                      label: { type: 'STRING', description: '비교 항목명 (예: 무료 한도, 한글 지원, 가성비)' },
+                      score: { type: 'INTEGER', description: '시각화 막대 길이 20~100 정수' },
+                      value: { type: 'STRING', description: '짧은 핵심 수치/평가 (예: 월 0원~2만원, 매우 우수)' },
+                    },
+                    required: ['label', 'score', 'value'],
+                  },
+                },
+                pros: { type: 'ARRAY', items: { type: 'STRING' } },
+                cons: { type: 'ARRAY', items: { type: 'STRING' } },
+                picks: {
+                  type: 'ARRAY',
+                  items: {
+                    type: 'OBJECT',
+                    properties: {
+                      audience: { type: 'STRING', description: '독자 상황 (예: 1인 입문자)' },
+                      recommendation: { type: 'STRING', description: '한 줄 추천 요약' },
+                    },
+                    required: ['audience', 'recommendation'],
+                  },
+                },
+              },
+              required: ['metrics', 'pros', 'cons', 'picks'],
+            },
             body: { type: 'STRING' },
           },
-          required: ['slug', 'title', 'description', 'tags', 'faq', 'body'],
+          required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'body'],
         },
       },
     },
@@ -805,6 +837,33 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
     for (const s of finalSources) {
       mdLines.push(`  - title: ${JSON.stringify(s.title)}`);
       mdLines.push(`    url: ${JSON.stringify(s.url)}`);
+    }
+  }
+  if (parsed.infographic && typeof parsed.infographic === 'object') {
+    const info = parsed.infographic;
+    mdLines.push('infographic:');
+    if (Array.isArray(info.metrics) && info.metrics.length > 0) {
+      mdLines.push('  metrics:');
+      for (const m of info.metrics.slice(0, 4)) {
+        mdLines.push(`    - label: ${JSON.stringify(m.label || '')}`);
+        mdLines.push(`      score: ${Math.max(10, Math.min(100, Number(m.score) || 70))}`);
+        mdLines.push(`      value: ${JSON.stringify(m.value || '')}`);
+      }
+    }
+    if (Array.isArray(info.pros) && info.pros.length > 0) {
+      mdLines.push('  pros:');
+      for (const p of info.pros.slice(0, 3)) mdLines.push(`    - ${JSON.stringify(p)}`);
+    }
+    if (Array.isArray(info.cons) && info.cons.length > 0) {
+      mdLines.push('  cons:');
+      for (const c of info.cons.slice(0, 3)) mdLines.push(`    - ${JSON.stringify(c)}`);
+    }
+    if (Array.isArray(info.picks) && info.picks.length > 0) {
+      mdLines.push('  picks:');
+      for (const pk of info.picks.slice(0, 3)) {
+        mdLines.push(`    - audience: ${JSON.stringify(pk.audience || '')}`);
+        mdLines.push(`      recommendation: ${JSON.stringify(pk.recommendation || '')}`);
+      }
     }
   }
   mdLines.push('---', '', normalizeMarkdownBody(parsed.body), '');

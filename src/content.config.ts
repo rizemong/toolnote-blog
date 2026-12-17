@@ -29,6 +29,29 @@ const blog = defineCollection({
         })
       )
       .optional(),
+    infographic: z
+      .object({
+        metrics: z
+          .array(
+            z.object({
+              label: z.string(),
+              score: z.number().min(0).max(100),
+              value: z.string(),
+            })
+          )
+          .optional(),
+        pros: z.array(z.string()).optional(),
+        cons: z.array(z.string()).optional(),
+        picks: z
+          .array(
+            z.object({
+              audience: z.string(),
+              recommendation: z.string(),
+            })
+          )
+          .optional(),
+      })
+      .optional(),
   }),
 });
 

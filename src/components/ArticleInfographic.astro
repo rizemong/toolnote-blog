@@ -1,0 +1,103 @@
+---
+interface Metric {
+  label: string;
+  score: number;
+  value: string;
+}
+
+interface PickItem {
+  audience: string;
+  recommendation: string;
+}
+
+interface Props {
+  mode: 'summary' | 'picks';
+  infographic?: {
+    metrics?: Metric[];
+    pros?: string[];
+    cons?: string[];
+    picks?: PickItem[];
+  };
+}
+
+const { mode, infographic } = Astro.props;
+const metrics = (infographic?.metrics || []).slice(0, 4);
+const pros = (infographic?.pros || []).slice(0, 3);
+const cons = (infographic?.cons || []).slice(0, 3);
+const picks = (infographic?.picks || []).slice(0, 3);
+---
+
+{
+  mode === 'summary' && (metrics.length > 0 || pros.length > 0 || cons.length > 0) && (
+    <section class="info-visual-box" aria-label="핵심 비주얼 요약">
+      <div class="info-visual-head">
+        <span class="info-visual-badge">VISUAL SUMMARY</span>
+        <strong class="info-visual-title">30초 핵심 요약 인포그래픽</strong>
+      </div>
+
+      {metrics.length > 0 && (
+        <div class="info-metrics">
+          {metrics.map((m) => {
+            const pct = Math.max(8, Math.min(100, Math.round(Number(m.score) || 0)));
+            return (
+              <div class="info-metric-row">
+                <div class="info-metric-top">
+                  <span class="info-metric-label">{m.label}</span>
+                  <span class="info-metric-val">{m.value}</span>
+                </div>
+                <div class="info-bar-track">
+                  <div class="info-bar-fill" style={`width: ${pct}%`} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {(pros.length > 0 || cons.length > 0) && (
+        <div class="info-pros-cons">
+          {pros.length > 0 && (
+            <div class="info-pc-card info-pc-pro">
+              <div class="info-pc-head">핵심 장점</div>
+              <ul>
+                {pros.map((item) => (
+                  <li>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {cons.length > 0 && (
+            <div class="info-pc-card info-pc-con">
+              <div class="info-pc-head">주의할 점 · 한계</div>
+              <ul>
+                {cons.map((item) => (
+                  <li>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+{
+  mode === 'picks' && picks.length > 0 && (
+    <section class="info-picks-box" aria-label="상황별 추천 가이드">
+      <div class="info-visual-head">
+        <span class="info-visual-badge">QUICK PICK</span>
+        <strong class="info-visual-title">상황별 한눈에 추천</strong>
+      </div>
+      <div class="info-picks-grid">
+        {picks.map((p, idx) => (
+          <div class="info-pick-card">
+            <span class="info-pick-num">0{idx + 1}</span>
+            <strong class="info-pick-aud">{p.audience}</strong>
+            <p class="info-pick-rec">{p.recommendation}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}

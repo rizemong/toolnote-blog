@@ -90,7 +90,7 @@ function normalizeMarkdownBody(raw) {
     .trim();
 }
 
-function buildMarkdown({ title, description, pubDate, createdAt, category, tags, draft, faq, sources, body }) {
+function buildMarkdown({ title, description, pubDate, createdAt, category, tags, draft, faq, sources, infographic, body }) {
   const lines = [
     '---',
     `title: ${yamlEscape(title)}`,
@@ -115,6 +115,33 @@ function buildMarkdown({ title, description, pubDate, createdAt, category, tags,
     for (const src of sources) {
       lines.push(`  - title: ${yamlEscape(src.title)}`);
       lines.push(`    url: ${yamlEscape(src.url)}`);
+    }
+  }
+
+  if (infographic && typeof infographic === 'object') {
+    lines.push('infographic:');
+    if (Array.isArray(infographic.metrics) && infographic.metrics.length > 0) {
+      lines.push('  metrics:');
+      for (const m of infographic.metrics.slice(0, 4)) {
+        lines.push(`    - label: ${yamlEscape(m.label || '')}`);
+        lines.push(`      score: ${Math.max(10, Math.min(100, Number(m.score) || 70))}`);
+        lines.push(`      value: ${yamlEscape(m.value || '')}`);
+      }
+    }
+    if (Array.isArray(infographic.pros) && infographic.pros.length > 0) {
+      lines.push('  pros:');
+      for (const p of infographic.pros.slice(0, 3)) lines.push(`    - ${yamlEscape(p)}`);
+    }
+    if (Array.isArray(infographic.cons) && infographic.cons.length > 0) {
+      lines.push('  cons:');
+      for (const c of infographic.cons.slice(0, 3)) lines.push(`    - ${yamlEscape(c)}`);
+    }
+    if (Array.isArray(infographic.picks) && infographic.picks.length > 0) {
+      lines.push('  picks:');
+      for (const pk of infographic.picks.slice(0, 3)) {
+        lines.push(`    - audience: ${yamlEscape(pk.audience || '')}`);
+        lines.push(`      recommendation: ${yamlEscape(pk.recommendation || '')}`);
+      }
     }
   }
 
@@ -430,8 +457,9 @@ ${researchBlock}
    - 상황별 추천 가이드 & 도입 전 체크리스트
 4. 문체: 과장되거나 광고 같은 어조를 피하고, 차분하고 신뢰감 있는 에디토리얼 매거진 톤("~합니다", "~하세요")을 유지하세요.
 5. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
-6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하세요.
-7. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
+6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하고, 본문 중간에 핵심 팁 1~2개는 인용 콜아웃(\`> **핵심 포인트:** ...\`)으로 강조하세요.
+7. 인포그래픽(infographic): 글의 핵심을 시각화할 수 있도록 metrics(3~4개, 20~100 점수 및 짧은 요약값), pros(장점 3개), cons(주의할 점 3개), picks(상황별 추천 3개)를 반드시 채우세요.
+8. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
 
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -457,9 +485,40 @@ ${researchBlock}
               required: ['question', 'answer'],
             },
           },
+          infographic: {
+            type: 'OBJECT',
+            properties: {
+              metrics: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    label: { type: 'STRING' },
+                    score: { type: 'INTEGER' },
+                    value: { type: 'STRING' },
+                  },
+                  required: ['label', 'score', 'value'],
+                },
+              },
+              pros: { type: 'ARRAY', items: { type: 'STRING' } },
+              cons: { type: 'ARRAY', items: { type: 'STRING' } },
+              picks: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    audience: { type: 'STRING' },
+                    recommendation: { type: 'STRING' },
+                  },
+                  required: ['audience', 'recommendation'],
+                },
+              },
+            },
+            required: ['metrics', 'pros', 'cons', 'picks'],
+          },
           body: { type: 'STRING', description: 'Markdown 형식 본문 (H2/H3/비교표 포함)' },
         },
-        required: ['slug', 'title', 'description', 'tags', 'faq', 'body'],
+        required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'body'],
       },
     },
   };

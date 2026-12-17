@@ -1204,3 +1204,173 @@ main {
     grid-template-columns: 1fr;
   }
 }
+
+/* 본문 맞춤형 인포그래픽 & 콜아웃 카드 */
+.prose blockquote {
+  background: #f4f7ff;
+  border-left: 3.5px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  padding: 1rem 1.2rem;
+  color: var(--ink);
+}
+
+.info-visual-box,
+.info-picks-box {
+  margin: 1.75rem 0 2.25rem;
+  padding: 1.35rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.info-visual-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 1.1rem;
+  flex-wrap: wrap;
+}
+
+.info-visual-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: #eff6ff;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+}
+
+.info-visual-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.info-metrics {
+  display: grid;
+  gap: 0.85rem;
+  margin-bottom: 1.2rem;
+}
+
+.info-metric-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.88rem;
+}
+
+.info-metric-label {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.info-metric-val {
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 0.84rem;
+}
+
+.info-bar-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.info-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0055ff 0%, #38bdf8 100%);
+}
+
+.info-pros-cons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+
+.info-pc-card {
+  border-radius: 10px;
+  padding: 0.95rem 1.05rem;
+  font-size: 0.88rem;
+}
+
+.info-pc-pro {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+.info-pc-con {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+
+.info-pc-head {
+  font-size: 0.84rem;
+  font-weight: 800;
+  margin-bottom: 0.5rem;
+}
+
+.info-pc-pro .info-pc-head {
+  color: #15803d;
+}
+
+.info-pc-con .info-pc-head {
+  color: #c2410c;
+}
+
+.info-pc-card ul {
+  margin: 0;
+  padding-left: 1.05rem;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--ink-body);
+  line-height: 1.5;
+}
+
+.info-picks-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.info-pick-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.info-pick-num {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.info-pick-aud {
+  font-size: 0.93rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.info-pick-rec {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-body);
+  line-height: 1.55;
+}
+
+@media (max-width: 720px) {
+  .info-pros-cons,
+  .info-picks-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -3,6 +3,7 @@ import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import AdSlot from '../../components/AdSlot.astro';
 import CoverGraphic from '../../components/CoverGraphic.astro';
+import ArticleInfographic from '../../components/ArticleInfographic.astro';
 import { SITE_TITLE, SITE_AUTHOR } from '../../consts';
 
 export async function getStaticPaths() {
@@ -119,9 +120,13 @@ if (post.data.faq && post.data.faq.length > 0) {
         coverNodes={post.data.coverNodes}
       />
 
+      <ArticleInfographic mode="summary" infographic={post.data.infographic} />
+
       <div class="prose">
         <Content />
       </div>
+
+      <ArticleInfographic mode="picks" infographic={post.data.infographic} />
 
       <section class="vote-box" aria-label="글 평가" data-slug={post.id}>
         <span class="vote-prompt">이 가이드가 도움이 되었나요?</span>
