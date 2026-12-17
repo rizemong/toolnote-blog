@@ -118,7 +118,9 @@
   {
     "topic": "카카오워크 vs 잔디 vs 슬랙: 국내 기업 환경에 맞는 메신저 및 협업 툴 비교",
     "category": "생산성",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "kakaowork-jandi-slack.md",
+    "generatedAt": "2026-12-17"
   },
   {
     "topic": "소상공인을 위한 네이버 예약 및 카카오톡 알림톡 자동 연동 솔루션 구축 가이드",
