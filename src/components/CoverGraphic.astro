@@ -25,10 +25,8 @@ const theme = paletteMap[category] || {
 
 // 제목 또는 태그에서 비교 대상 추출 (예: "Zapier vs Make vs n8n", "노션 AI vs 옵시디언")
 const customNodes = (coverNodes || []).map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
-const isComparison = customNodes.length >= 2 || /vs|비교|top/i.test(title);
-const stopWords = new Set(['생산성', '업무자동화', 'AI툴', '생산성앱', '비교가이드', '2026생산성', '툴노트', '생산성소프트웨어', '생산성도구', '원화결제', '대학생', '직장인', '소상공인', '1인기업', '무료호스팅', '애드센스', '클라우드백업']);
-const subjectTags = tags.filter((t) => !stopWords.has(t.replace(/\s+/g, ''))).slice(0, 3);
-const nodeLabels = customNodes.length >= 2 ? customNodes : subjectTags.length >= 2 ? subjectTags : [category, '핵심 비교', '실전 가이드'];
+const isComparison = customNodes.length >= 2;
+const nodeLabels = customNodes;
 ---
 
 <figure

@@ -229,15 +229,17 @@ function parseFrontmatter(raw) {
   return { meta, extraYaml: extraLines.join('\n').trim(), body };
 }
 
-function rebuildExtraYaml(extraYaml, { faq, sources }) {
+function rebuildExtraYaml(extraYaml, { faq, sources, infographic }) {
   const replaceFaq = Array.isArray(faq);
   const replaceSources = Array.isArray(sources);
+  const replaceInfo = infographic !== undefined;
   const lines = String(extraYaml || '').split(/\r?\n/);
   const kept = [];
   let skipBlock = false;
   for (const line of lines) {
     if (/^faq:\s*$/.test(line)) { skipBlock = replaceFaq; if (!skipBlock) kept.push(line); continue; }
     if (/^sources:\s*$/.test(line)) { skipBlock = replaceSources; if (!skipBlock) kept.push(line); continue; }
+    if (/^infographic:\s*$/.test(line)) { skipBlock = replaceInfo; if (!skipBlock) kept.push(line); continue; }
     if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { skipBlock = false; }
     if (!skipBlock) kept.push(line);
   }
@@ -265,10 +267,57 @@ function rebuildExtraYaml(extraYaml, { faq, sources }) {
       }
     }
   }
+  if (replaceInfo && infographic && typeof infographic === 'object') {
+    const metrics = (Array.isArray(infographic.metrics) ? infographic.metrics : [])
+      .map((m) => ({
+        label: String(m?.label || '').trim(),
+        score: Math.max(0, Math.min(100, Math.round(Number(m?.score) || 70))),
+        value: String(m?.value || '').trim(),
+      }))
+      .filter((m) => m.label)
+      .slice(0, 4);
+    const pros = (Array.isArray(infographic.pros) ? infographic.pros : [])
+      .map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
+    const cons = (Array.isArray(infographic.cons) ? infographic.cons : [])
+      .map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
+    const picks = (Array.isArray(infographic.picks) ? infographic.picks : [])
+      .map((p) => ({
+        audience: String(p?.audience || '').trim(),
+        recommendation: String(p?.recommendation || '').trim(),
+      }))
+      .filter((p) => p.audience && p.recommendation)
+      .slice(0, 3);
+    if (metrics.length || pros.length || cons.length || picks.length) {
+      kept.push('infographic:');
+      if (metrics.length) {
+        kept.push('  metrics:');
+        for (const m of metrics) {
+          kept.push(`    - label: ${JSON.stringify(m.label)}`);
+          kept.push(`      score: ${m.score}`);
+          kept.push(`      value: ${JSON.stringify(m.value)}`);
+        }
+      }
+      if (pros.length) {
+        kept.push('  pros:');
+        for (const p of pros) kept.push(`    - ${JSON.stringify(p)}`);
+      }
+      if (cons.length) {
+        kept.push('  cons:');
+        for (const c of cons) kept.push(`    - ${JSON.stringify(c)}`);
+      }
+      if (picks.length) {
+        kept.push('  picks:');
+        for (const pk of picks) {
+          kept.push(`    - audience: ${JSON.stringify(pk.audience)}`);
+          kept.push(`      recommendation: ${JSON.stringify(pk.recommendation)}`);
+        }
+      }
+    }
+  }
   return kept.join('\n').trim();
 }
 
-function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, extraYaml, faq, sources, body }) {
+function serializeMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, extraYaml, faq, sources, infographic, body }) {
   const cleanCoverNodes = (Array.isArray(coverNodes) ? coverNodes : [])
     .map((s) => String(s || '').trim())
     .filter(Boolean)
@@ -286,10 +335,49 @@ function serializeMarkdown({ title, description, pubDate, createdAt, category, t
     lines.push(`coverNodes: [${cleanCoverNodes.map((n) => JSON.stringify(n)).join(', ')}]`);
   }
   lines.push(`draft: ${draft ? 'true' : 'false'}`);
-  const finalExtra = Array.isArray(faq) || Array.isArray(sources) ? rebuildExtraYaml(extraYaml, { faq, sources }) : extraYaml;
+  const finalExtra = Array.isArray(faq) || Array.isArray(sources) || infographic !== undefined
+    ? rebuildExtraYaml(extraYaml, { faq, sources, infographic })
+    : extraYaml;
   if (finalExtra) lines.push(finalExtra);
   lines.push('---', '', (body || '').trim(), '');
   return lines.join('\n');
+}
+
+function extractInfographicFromYaml(extraYaml) {
+  const result = { metrics: [], pros: [], cons: [], picks: [] };
+  if (!extraYaml) return result;
+  const lines = extraYaml.split(/\r?\n/);
+  let inInfo = false;
+  let sub = '';
+  let cur = null;
+  const unq = (s) => {
+    const t = String(s || '').trim();
+    try { return JSON.parse(t); } catch { return t.replace(/^['"]|['"]$/g, ''); }
+  };
+  for (const line of lines) {
+    if (/^infographic:\s*$/.test(line)) { inInfo = true; sub = ''; cur = null; continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inInfo = false; continue; }
+    if (!inInfo) continue;
+    const subM = line.match(/^\s{2}(metrics|pros|cons|picks):\s*$/);
+    if (subM) { sub = subM[1]; cur = null; continue; }
+    if (sub === 'pros' || sub === 'cons') {
+      const li = line.match(/^\s*-\s+(.+)$/);
+      if (li) result[sub].push(String(unq(li[1])));
+    } else if (sub === 'metrics') {
+      const lm = line.match(/^\s*-\s*label:\s*(.+)$/);
+      if (lm) { cur = { label: String(unq(lm[1])), score: 70, value: '' }; result.metrics.push(cur); continue; }
+      const sm = line.match(/^\s*score:\s*(\d+)/);
+      if (sm && cur) { cur.score = Number(sm[1]); continue; }
+      const vm = line.match(/^\s*value:\s*(.+)$/);
+      if (vm && cur) { cur.value = String(unq(vm[1])); }
+    } else if (sub === 'picks') {
+      const am = line.match(/^\s*-\s*audience:\s*(.+)$/);
+      if (am) { cur = { audience: String(unq(am[1])), recommendation: '' }; result.picks.push(cur); continue; }
+      const rm = line.match(/^\s*recommendation:\s*(.+)$/);
+      if (rm && cur) { cur.recommendation = String(unq(rm[1])); }
+    }
+  }
+  return result;
 }
 
 function extractFaqFromYaml(extraYaml) {
@@ -372,6 +460,7 @@ async function listBlogPosts(env) {
         extraYaml,
         faq: extractFaqFromYaml(extraYaml),
         sources: extractSourcesFromYaml(extraYaml),
+        infographic: extractInfographicFromYaml(extraYaml),
         body,
       };
     })
@@ -1198,7 +1287,7 @@ const ADMIN_HTML = `<!doctype html>
           </div>
           <div class="field-grid">
             <div class="field"><label for="f-tags">태그 (쉼표로 구분)</label><input type="text" id="f-tags" /></div>
-            <div class="field"><label for="f-cover-nodes">상단 이미지 VS 항목 (선택, 쉼표로 2~3개 — 비우면 자동)</label><input type="text" id="f-cover-nodes" placeholder="예: 에이닷올, 이음큐브, 톡톡박사" /></div>
+            <div class="field"><label for="f-cover-nodes">상단 이미지 VS 항목 (2~3개 입력 시 VS 카드, 비우면 기하학 일러스트)</label><input type="text" id="f-cover-nodes" placeholder="예: 에이닷올, 이음큐브, 톡톡박사" /></div>
           </div>
           <div class="field" style="margin-bottom:0.85rem;">
             <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
@@ -1220,6 +1309,24 @@ const ADMIN_HTML = `<!doctype html>
             <div class="editor-split" id="editor-split">
               <textarea id="f-body" class="body-editor"></textarea>
               <div class="preview-pane" id="f-preview"></div>
+            </div>
+          </div>
+          <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+              <label style="margin:0;">QUICK PICK — 상황별 한눈에 추천 (최대 3개 직접 수정/삭제/추가)</label>
+              <button type="button" class="btn" id="add-pick-row-btn" style="padding:0.28rem 0.65rem;font-size:0.8rem;">+ 추천 추가</button>
+            </div>
+            <div id="picks-editor-list" style="display:grid;gap:0.5rem;"></div>
+          </div>
+          <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+              <label style="margin:0;">30초 핵심 요약 인포그래픽 (막대그래프 · 핵심 장점 · 주의할 점)</label>
+              <button type="button" class="btn" id="add-metric-row-btn" style="padding:0.28rem 0.65rem;font-size:0.8rem;">+ 그래프 항목 추가</button>
+            </div>
+            <div id="metrics-editor-list" style="display:grid;gap:0.45rem;margin-bottom:0.75rem;"></div>
+            <div class="field-grid" style="margin-bottom:0;">
+              <div class="field" style="margin-bottom:0;"><label for="f-info-pros">핵심 장점 (한 줄에 하나씩, 최대 3개)</label><textarea id="f-info-pros" rows="3" placeholder="장점 1&#10;장점 2&#10;장점 3"></textarea></div>
+              <div class="field" style="margin-bottom:0;"><label for="f-info-cons">주의할 점 · 한계 (한 줄에 하나씩, 최대 3개)</label><textarea id="f-info-cons" rows="3" placeholder="주의할 점 1&#10;주의할 점 2&#10;주의할 점 3"></textarea></div>
             </div>
           </div>
           <div class="field" style="margin-top:1.25rem;margin-bottom:0;border-top:1px solid var(--line);padding-top:1.1rem;">
@@ -1625,11 +1732,93 @@ const ADMIN_HTML = `<!doctype html>
         srcBox.style.display = 'none';
         srcLinks.innerHTML = '';
       }
+      renderInfographicEditor(p.infographic || {});
       renderFaqEditor(Array.isArray(p.faq) ? p.faq : []);
       renderSourcesEditor(Array.isArray(p.sources) ? p.sources : []);
       updatePreview();
       switchTab('editor');
     };
+
+    function renderInfographicEditor(info) {
+      const picksBox = el('picks-editor-list');
+      picksBox.innerHTML = '';
+      const picks = Array.isArray(info?.picks) ? info.picks : [];
+      if (picks.length === 0) {
+        picksBox.innerHTML = '<div class="picks-empty" style="font-size:0.84rem;color:var(--muted);padding:0.3rem 0;">등록된 상황별 추천이 없습니다. "+ 추천 추가" 버튼으로 넣을 수 있습니다.</div>';
+      } else {
+        picks.forEach((pk) => appendPickRow(pk.audience || '', pk.recommendation || ''));
+      }
+
+      const metricsBox = el('metrics-editor-list');
+      metricsBox.innerHTML = '';
+      const metrics = Array.isArray(info?.metrics) ? info.metrics : [];
+      if (metrics.length === 0) {
+        metricsBox.innerHTML = '<div class="metrics-empty" style="font-size:0.84rem;color:var(--muted);padding:0.2rem 0;">등록된 그래프 항목이 없습니다.</div>';
+      } else {
+        metrics.forEach((m) => appendMetricRow(m.label || '', m.score ?? 80, m.value || ''));
+      }
+
+      el('f-info-pros').value = (Array.isArray(info?.pros) ? info.pros : []).join('\\n');
+      el('f-info-cons').value = (Array.isArray(info?.cons) ? info.cons : []).join('\\n');
+    }
+
+    function appendPickRow(audience = '', recommendation = '') {
+      const box = el('picks-editor-list');
+      const empty = box.querySelector('.picks-empty');
+      if (empty) empty.remove();
+      const row = document.createElement('div');
+      row.className = 'pick-edit-row';
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 1.6fr auto;gap:0.5rem;align-items:center;';
+      row.innerHTML =
+        '<input type="text" class="pk-aud" placeholder="대상/상황 (예: 1인 자취 가구)" value="' + escapeHtml(audience) + '" />' +
+        '<input type="text" class="pk-rec" placeholder="추천 내용 한 줄 요약" value="' + escapeHtml(recommendation) + '" />' +
+        '<button type="button" class="btn btn-danger" style="padding:0.45rem 0.7rem;white-space:nowrap;">삭제</button>';
+      row.querySelector('button').onclick = () => {
+        row.remove();
+        if (box.querySelectorAll('.pick-edit-row').length === 0) {
+          box.innerHTML = '<div class="picks-empty" style="font-size:0.84rem;color:var(--muted);padding:0.3rem 0;">등록된 상황별 추천이 없습니다. "+ 추천 추가" 버튼으로 넣을 수 있습니다.</div>';
+        }
+      };
+      box.appendChild(row);
+    }
+
+    function appendMetricRow(label = '', score = 80, value = '') {
+      const box = el('metrics-editor-list');
+      const empty = box.querySelector('.metrics-empty');
+      if (empty) empty.remove();
+      const row = document.createElement('div');
+      row.className = 'metric-edit-row';
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 86px 1.2fr auto;gap:0.5rem;align-items:center;';
+      row.innerHTML =
+        '<input type="text" class="mt-lbl" placeholder="항목명 (예: 가성비)" value="' + escapeHtml(label) + '" />' +
+        '<input type="text" class="mt-sc" placeholder="0~100" value="' + escapeHtml(String(score)) + '" />' +
+        '<input type="text" class="mt-val" placeholder="요약값 (예: 월 1만원대)" value="' + escapeHtml(value) + '" />' +
+        '<button type="button" class="btn btn-danger" style="padding:0.45rem 0.7rem;white-space:nowrap;">삭제</button>';
+      row.querySelector('button').onclick = () => {
+        row.remove();
+        if (box.querySelectorAll('.metric-edit-row').length === 0) {
+          box.innerHTML = '<div class="metrics-empty" style="font-size:0.84rem;color:var(--muted);padding:0.2rem 0;">등록된 그래프 항목이 없습니다.</div>';
+        }
+      };
+      box.appendChild(row);
+    }
+
+    function collectInfographicFromEditor() {
+      const picks = Array.from(el('picks-editor-list').querySelectorAll('.pick-edit-row'))
+        .map((r) => ({ audience: r.querySelector('.pk-aud').value.trim(), recommendation: r.querySelector('.pk-rec').value.trim() }))
+        .filter((p) => p.audience && p.recommendation)
+        .slice(0, 3);
+      const metrics = Array.from(el('metrics-editor-list').querySelectorAll('.metric-edit-row'))
+        .map((r) => ({ label: r.querySelector('.mt-lbl').value.trim(), score: Number(r.querySelector('.mt-sc').value) || 70, value: r.querySelector('.mt-val').value.trim() }))
+        .filter((m) => m.label)
+        .slice(0, 4);
+      const pros = el('f-info-pros').value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean).slice(0, 3);
+      const cons = el('f-info-cons').value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean).slice(0, 3);
+      return { metrics, pros, cons, picks };
+    }
+
+    el('add-pick-row-btn').onclick = () => appendPickRow('', '');
+    el('add-metric-row-btn').onclick = () => appendMetricRow('', 80, '');
 
     function renderFaqEditor(list) {
       const box = el('faq-editor-list');
@@ -1900,7 +2089,7 @@ const ADMIN_HTML = `<!doctype html>
             file: currentFile, title: el('f-title').value, description: el('f-desc').value, category: el('f-category').value,
             pubDate: el('f-date').value, tags: el('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
             coverNodes: el('f-cover-nodes').value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 3),
-            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', faq: collectFaqFromEditor(), sources: collectSourcesFromEditor(), body: el('f-body').value,
+            draft: el('f-draft').checked, extraYaml: existing ? existing.extraYaml : '', faq: collectFaqFromEditor(), sources: collectSourcesFromEditor(), infographic: collectInfographicFromEditor(), body: el('f-body').value,
           }),
         });
         await loadPosts();
