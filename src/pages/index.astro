@@ -147,20 +147,47 @@ const getReadingTime = (body: string | undefined) => {
     }
   </section>
 
+  <nav class="pagination-bar" id="pagination-bar" aria-label="페이지 이동"></nav>
+
   <script is:inline>
+    const PAGE_SIZE = 8;
     const buttons = document.querySelectorAll('.filter-btn');
     const featuredCard = document.getElementById('featured-card');
     const gridEl = document.getElementById('post-grid');
+    const paginationEl = document.getElementById('pagination-bar');
     const items = Array.from(document.querySelectorAll('.filterable-post'));
     const countEl = document.getElementById('post-count');
     let votesMap = {};
     let currentCategory = '전체';
+    let currentPage = 1;
+
+    function renderPagination(totalPages) {
+      if (!paginationEl) return;
+      if (totalPages <= 1) {
+        paginationEl.innerHTML = '';
+        paginationEl.style.display = 'none';
+        return;
+      }
+      paginationEl.style.display = 'flex';
+      let html = '<button type="button" class="page-btn" data-page="' + (currentPage - 1) + '"' + (currentPage <= 1 ? ' disabled' : '') + '>이전</button>';
+      for (let p = 1; p <= totalPages; p++) {
+        html += '<button type="button" class="page-btn ' + (p === currentPage ? 'active' : '') + '" data-page="' + p + '">' + p + '</button>';
+      }
+      html += '<button type="button" class="page-btn" data-page="' + (currentPage + 1) + '"' + (currentPage >= totalPages ? ' disabled' : '') + '>다음</button>';
+      paginationEl.innerHTML = html;
+      paginationEl.querySelectorAll('.page-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = Number(btn.getAttribute('data-page'));
+          if (!Number.isFinite(target) || target < 1 || target > totalPages || target === currentPage) return;
+          currentPage = target;
+          applyVotesAndFilter();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+    }
 
     function applyVotesAndFilter() {
       const isAll = currentCategory === '전체';
-      if (featuredCard) {
-        featuredCard.style.display = isAll ? '' : 'none';
-      }
 
       // 추천 수 반영
       items.forEach((item) => {
@@ -184,9 +211,7 @@ const getReadingTime = (body: string | undefined) => {
         return Number(a.getAttribute('data-order')) - Number(b.getAttribute('data-order'));
       });
 
-      let visible = 0;
-      let firstVisibleInCat = null;
-
+      const matched = [];
       sorted.forEach((item) => {
         gridEl.appendChild(item);
         const isDup = item.classList.contains('is-featured-dup');
@@ -195,15 +220,28 @@ const getReadingTime = (body: string | undefined) => {
           return;
         }
         const cat = item.getAttribute('data-category');
-        const show = isAll || cat === currentCategory;
-        item.style.display = show ? '' : 'none';
-        if (show) {
-          visible++;
-          if (!isAll && !firstVisibleInCat) firstVisibleInCat = item;
+        if (isAll || cat === currentCategory) {
+          matched.push(item);
+        } else {
+          item.style.display = 'none';
         }
       });
 
-      if (!isAll && firstVisibleInCat) {
+      const totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      if (featuredCard) {
+        featuredCard.style.display = isAll && currentPage === 1 ? '' : 'none';
+      }
+
+      const start = (currentPage - 1) * PAGE_SIZE;
+      const end = start + PAGE_SIZE;
+      matched.forEach((item, idx) => {
+        item.style.display = idx >= start && idx < end ? '' : 'none';
+      });
+
+      if (!isAll && matched.length > 0) {
+        const firstVisibleInCat = matched[0];
         const topSlug = firstVisibleInCat.getAttribute('data-slug');
         const topLikes = (votesMap[topSlug] && votesMap[topSlug].likes) || 0;
         if (topLikes > 0) {
@@ -215,18 +253,22 @@ const getReadingTime = (body: string | undefined) => {
       }
 
       if (countEl) {
-        countEl.textContent = `${isAll ? visible + (featuredCard ? 1 : 0) : visible} Articles`;
+        countEl.textContent = `${isAll ? matched.length + (featuredCard ? 1 : 0) : matched.length} Articles`;
       }
+      renderPagination(totalPages);
     }
 
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
         currentCategory = btn.getAttribute('data-category');
+        currentPage = 1;
         buttons.forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         applyVotesAndFilter();
       });
     });
+
+    applyVotesAndFilter();
 
     fetch('/api/votes')
       .then((r) => (r.ok ? r.json() : {}))
