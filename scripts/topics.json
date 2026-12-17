@@ -125,7 +125,9 @@
   {
     "topic": "소상공인을 위한 네이버 예약 및 카카오톡 알림톡 자동 연동 솔루션 구축 가이드",
     "category": "업무 자동화",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "naver-kakao-booking.md",
+    "generatedAt": "2026-12-17"
   },
   {
     "topic": "국내 워드프레스 블로거를 위한 고성능 클라우드 호스팅 및 CDN 설정 가이드",
