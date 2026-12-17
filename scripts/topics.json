@@ -56,7 +56,9 @@
   {
     "topic": "카카오톡 채널 연동형 고객 응대 AI 챗봇 빌더 추천 및 도입 가이드",
     "category": "업무 자동화",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "kakaotalk-ai-chatbot.md",
+    "generatedAt": "2026-12-17"
   },
   {
     "topic": "소상공인 세무·회계 업무 부담을 줄여주는 클라우드 기반 경리 소프트웨어 비교",
