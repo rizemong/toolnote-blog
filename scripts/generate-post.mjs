@@ -90,7 +90,7 @@ function normalizeMarkdownBody(raw) {
     .trim();
 }
 
-function buildMarkdown({ title, description, pubDate, createdAt, category, tags, draft, faq, sources, infographic, body }) {
+function buildMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, faq, sources, infographic, body }) {
   const lines = [
     '---',
     `title: ${yamlEscape(title)}`,
@@ -99,6 +99,9 @@ function buildMarkdown({ title, description, pubDate, createdAt, category, tags,
     `createdAt: ${yamlEscape(createdAt || new Date().toISOString())}`,
     `category: ${yamlEscape(category)}`,
     `tags: [${tags.map((t) => yamlEscape(t)).join(', ')}]`,
+    ...(Array.isArray(coverNodes) && coverNodes.length >= 2
+      ? [`coverNodes: [${coverNodes.slice(0, 3).map((n) => yamlEscape(n)).join(', ')}]`]
+      : []),
     `draft: ${draft ? 'true' : 'false'}`,
   ];
 
@@ -336,7 +339,7 @@ async function searchWithTavily(topic, tavilyKey) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               api_key: tavilyKey,
-              query: baseQuery,
+              query: `${baseQuery} 공식 기능 요금 가이드`,
               search_depth: 'basic',
               max_results: 5,
               include_domains: officialDomains,
@@ -444,8 +447,10 @@ async function generateWithGemini(topic, category, apiKey, model) {
 카테고리: ${category}
 ${researchBlock}
 작성 규칙:
-1. 분량: 본문(body)은 한국어 공백 포함 **3,000자 ~ 4,200자** 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요.
-2. **절대 사실 원칙 (환각·지어내기 금지)**:
+1. 분량: 본문(body)은 한국어 공백 포함 **2,600자 ~ 4,000자** 정도로 충실하되 중간에 끊기지 않고 마지막 마무리 문단까지 완결되게 작성하세요. (확인되지 않은 최신 수치만 지어내지 말라는 뜻이며, 검증된 기본 개념·동작 원리·선택 기준·체크리스트는 풍부하게 서술하세요.)
+2. **절대 사실 원칙 & 주제-제목 일치 (환각·이탈 금지)**:
+   - 검색 결과에 **주제와 무관한 기업 홍보·기부 캠페인·마라톤·단순 행사 보도자료**가 있으면 과감히 제외하고, 원래 주제에 직접 관련된 내용만 다루세요.
+   - **제목(title)은 반드시 본문에서 실제로 다룬 핵심 내용과 100% 일치**하게 작성하세요.
    - 확인되지 않은 요금·API 단가·퍼센트(%) 수치·존재하지 않는 URL은 **절대 지어내지 마세요**.
    - 무료 서비스에 없는 유료 요금제나 가상 기업 비용을 억지로 넣지 말고, 확인된 사실 중심으로 작성하세요.
    - 본문 안에 확인되지 않은 웹사이트 주소를 임의로 적지 마세요.
@@ -474,6 +479,7 @@ ${researchBlock}
           title: { type: 'STRING', description: 'SEO 최적화된 한국어 제목' },
           description: { type: 'STRING', description: '120~150자 내외의 메타 설명' },
           tags: { type: 'ARRAY', items: { type: 'STRING' } },
+          coverNodes: { type: 'ARRAY', items: { type: 'STRING' }, description: '비교 글일 경우 상단 VS 박스에 표시할 핵심 비교 대상 2~3개. 비교 글이 아니면 []' },
           faq: {
             type: 'ARRAY',
             items: {

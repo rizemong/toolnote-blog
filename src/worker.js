@@ -592,7 +592,7 @@ async function searchWithTavily(topic, tavilyKey) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               api_key: tavilyKey,
-              query: baseQuery,
+              query: `${baseQuery} 공식 기능 요금 가이드`,
               search_depth: 'basic',
               max_results: 5,
               include_domains: officialDomains,
@@ -717,9 +717,11 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
 주제: ${targetTopic}
 카테고리: ${targetCategory}${userNotesBlock}${researchBlock}
 작성 규칙:
-1. 분량: 본문(body)은 한국어 공백 포함 3,000자 ~ 4,200자 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요.
-2. **절대 사실 원칙 (환각·지어내기 금지 — 가장 중요)**:
+1. 분량: 본문(body)은 한국어 공백 포함 **2,600자 ~ 4,000자** 정도로 충실하되 중간에 끊기지 않고 완결되게 작성하세요. (확인되지 않은 최신 가격·수치만 지어내지 말라는 뜻이며, 검증된 기본 개념·동작 원리·선택 기준·실무 체크리스트는 전문가 수준으로 풍부하게 설명하세요.)
+2. **절대 사실 원칙 & 주제-제목 일치 (가장 중요)**:
    - 위 [사용자 제공 참고 자료]와 [실시간 웹 검색 조사 결과]에 근거한 사실만 작성하세요.
+   - 검색 결과에 **주제와 무관한 기업 홍보·기부 캠페인·마라톤·단순 행사 보도자료**가 섞여 있으면 **과감히 제외**하고, 원래 주제(기능·스펙·요금·도입/활용법)에 직접 관련된 내용만 다루세요.
+   - **제목(title)은 반드시 본문에서 실제로 다룬 핵심 내용과 100% 일치**하게 짓고, 본문에 없는 내용을 제목에 과장해 넣지 마세요.
    - 확인되지 않은 요금(예: 없는 API 단가, 가상의 구독료), 근거 없는 퍼센트(%) 수치, 존재하지 않는 웹사이트 주소(URL)는 **절대 지어내지 마세요**.
    - 무료 서비스나 공공/대국민 서비스에 가상의 유료 B2B 요금제나 기업 비용 시나리오를 억지로 만들지 마세요.
    - 실제로 확인된 가격·기능·출시일·이용 방법·초기 이슈(장단점) 중심으로 구체적이고 솔직하게 정리하세요.
@@ -747,6 +749,7 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
             title: { type: 'STRING' },
             description: { type: 'STRING' },
             tags: { type: 'ARRAY', items: { type: 'STRING' } },
+            coverNodes: { type: 'ARRAY', items: { type: 'STRING' }, description: '비교 글일 경우 상단 VS 박스에 표시할 핵심 비교 대상 2~3개 (예: ["네이버페이", "카카오페이"]). 비교 글이 아니면 빈 배열 []' },
             faq: {
               type: 'ARRAY',
               items: {
@@ -822,6 +825,9 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
     `createdAt: ${JSON.stringify(createdAt)}`,
     `category: ${JSON.stringify(targetCategory)}`,
     `tags: [${(parsed.tags || []).map((t) => JSON.stringify(t)).join(', ')}]`,
+    ...(Array.isArray(parsed.coverNodes) && parsed.coverNodes.length >= 2
+      ? [`coverNodes: [${parsed.coverNodes.slice(0, 3).map((n) => JSON.stringify(n)).join(', ')}]`]
+      : []),
     `draft: ${draft ? 'true' : 'false'}`,
   ];
   if (Array.isArray(parsed.faq) && parsed.faq.length > 0) {
