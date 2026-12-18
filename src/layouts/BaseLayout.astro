@@ -16,6 +16,7 @@ interface Props {
   canonical?: string;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   showProgress?: boolean;
+  ogType?: 'website' | 'article';
 }
 
 const {
@@ -24,9 +25,10 @@ const {
   canonical = new URL(Astro.url.pathname, Astro.site).toString(),
   jsonLd,
   showProgress = false,
+  ogType = 'website',
 } = Astro.props;
 
-const pageTitle = title === SITE_TITLE ? title : `${title} | ${SITE_TITLE}`;
+const pageTitle = title === SITE_TITLE || title.length > 50 ? title : `${title} | 툴노트`;
 const ogImage = new URL('/og-default.png', Astro.site).toString();
 ---
 
@@ -44,7 +46,7 @@ const ogImage = new URL('/og-default.png', Astro.site).toString();
     {NAVER_SITE_VERIFICATION && <meta name="naver-site-verification" content={NAVER_SITE_VERIFICATION} />}
 
     <!-- Open Graph -->
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:locale" content={SITE_LOCALE} />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
