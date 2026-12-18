@@ -22,9 +22,6 @@ jobs:
           cache: 'npm'
       - name: Install dependencies (for OG thumbnail generation)
         run: npm ci --no-audit --no-fund
-      - name: Random natural delay (1-45 min on schedule)
-        if: github.event_name == 'schedule'
-        run: sleep $(( (RANDOM % 45 + 1) * 60 ))
       - name: Generate new article with Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

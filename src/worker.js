@@ -94,15 +94,23 @@ async function signToken(payload, secret) {
   return `${payload}.${hex}`;
 }
 
+function safeEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  return diff === 0;
+}
+
 async function verifyToken(token, secret) {
   if (!token || !secret) return false;
   const dot = token.lastIndexOf('.');
   if (dot === -1) return false;
   const payload = token.slice(0, dot);
   const expected = await signToken(payload, secret);
-  if (token.length !== expected.length) return false;
   const expTs = Number(payload);
-  return Number.isFinite(expTs) && expTs > Date.now() && token === expected;
+  return Number.isFinite(expTs) && expTs > Date.now() && safeEqual(token, expected);
 }
 
 function getCookie(req, name) {
@@ -1521,7 +1529,7 @@ const ADMIN_HTML = `<!doctype html>
             </div>
           </div>
           <p style="margin:0 0 0.85rem;color:var(--muted);font-size:0.86rem;">
-            GitHub 정각 혼잡을 피하기 위해 선택한 시각에서 +7분에 시작되며, 1~45분 랜덤 대기 후 발행됩니다.
+            GitHub 정각 혼잡을 피하기 위해 선택한 시각에서 +7분에 시작되며, 약 1~2분 내 자동 작성·발행됩니다.
           </p>
           <table class="table-list">
             <thead><tr><th>상태</th><th>실행 방식</th><th>시작 시각 (한국시간)</th><th style="text-align:right;">상세</th></tr></thead>
@@ -2319,7 +2327,7 @@ const ADMIN_HTML = `<!doctype html>
       if (!enabled) { el('schedule-summary').textContent = '현재 설정: 자동 예약 꺼짐'; return; }
       const days = getSelectedDays();
       const dayText = days.length === 7 || days.length === 0 ? '매일' : '매주 ' + days.map((d) => dayNames[d]).join('·') + '요일';
-      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (+7~52분 랜덤, 한국시간)에 자동 작성';
+      el('schedule-summary').textContent = '현재 설정: ' + dayText + ' ' + String(el('schedule-hour').value).padStart(2, '0') + ':' + String(el('schedule-minute').value).padStart(2, '0') + ' (+7분, 한국시간)에 자동 작성';
     }
     document.querySelectorAll('#day-pills .day-pill').forEach((btn) => { btn.addEventListener('click', () => { btn.classList.toggle('selected'); updateScheduleSummary(); }); });
     el('schedule-enabled').addEventListener('change', updateScheduleSummary);
@@ -2621,13 +2629,34 @@ export default {
       const token = getCookie(request, COOKIE_NAME);
       const authed = await verifyToken(token, env.ADMIN_PASSWORD);
       const html = authed ? ADMIN_HTML : LOGIN_HTML(Boolean(env.ADMIN_PASSWORD));
-      return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      return new Response(html, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Cache-Control': 'no-store',
+        },
+      });
     }
 
     if (pathname === '/api/admin/login' && request.method === 'POST') {
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const failKey = `login_fail_${ip}`;
+      if (env.BLOG_KV && ip !== 'unknown') {
+        const fails = Number((await env.BLOG_KV.get(failKey)) || 0);
+        if (fails >= 10) {
+          return jsonResponse({ error: '로그인 시도 횟수가 초과되었습니다. 10분 후 다시 시도해 주세요.' }, 429);
+        }
+      }
       const body = await request.json().catch(() => ({}));
-      if (!env.ADMIN_PASSWORD || body.password !== env.ADMIN_PASSWORD) {
+      if (!env.ADMIN_PASSWORD || !safeEqual(body.password, env.ADMIN_PASSWORD)) {
+        if (env.BLOG_KV && ip !== 'unknown') {
+          const fails = Number((await env.BLOG_KV.get(failKey)) || 0);
+          await env.BLOG_KV.put(failKey, String(fails + 1), { expirationTtl: 600 });
+        }
         return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (env.BLOG_KV && ip !== 'unknown') {
+        await env.BLOG_KV.delete(failKey);
       }
       const exp = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
       const token = await signToken(exp, env.ADMIN_PASSWORD);
@@ -2814,7 +2843,7 @@ export default {
           const trigger = config.enabled
             ? `on:\n  schedule:\n    # kst-config: ${JSON.stringify(config)}\n    - cron: '${cron}'\n  workflow_dispatch:`
             : `on:\n  # kst-config: ${JSON.stringify(config)}\n  workflow_dispatch:`;
-          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n          cache: 'npm'\n      - name: Install dependencies (for OG thumbnail generation)\n        run: npm ci --no-audit --no-fund\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          TAVILY_API_KEY: \${{ secrets.TAVILY_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json public/images/posts\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git pull --rebase && git push)\n`;
+          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n          cache: 'npm'\n      - name: Install dependencies (for OG thumbnail generation)\n        run: npm ci --no-audit --no-fund\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          TAVILY_API_KEY: \${{ secrets.TAVILY_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json public/images/posts\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git pull --rebase && git push)\n`;
           await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
           return jsonResponse(config);
         }
