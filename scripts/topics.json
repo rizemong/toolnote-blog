@@ -51,7 +51,9 @@
   {
     "topic": "네이버 스마트스토어 및 쿠팡 입점 셀러를 위한 AI 상세페이지 제작 툴 추천 및 활용법",
     "category": "AI 툴",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "ai-detail-page.md",
+    "generatedAt": "2026-12-18"
   },
   {
     "topic": "카카오톡 채널 연동형 고객 응대 AI 챗봇 빌더 추천 및 도입 가이드",
