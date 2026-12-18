@@ -152,8 +152,116 @@ if (post.data.faq && post.data.faq.length > 0) {
             <span>비추천</span>
             <span id="dislike-count">0</span>
           </button>
+          <div class="share-wrap">
+            <button type="button" class="vote-btn share-trigger-btn" id="btn-share-toggle" aria-expanded="false" aria-haspopup="menu" aria-label="공유하기">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+              </svg>
+              <span>공유</span>
+            </button>
+            <div class="share-popover" id="share-popover" role="menu" hidden>
+              <button type="button" class="share-menu-item" data-share="copy" role="menuitem">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <span>URL 복사</span>
+              </button>
+              <button type="button" class="share-menu-item" data-share="kakao" role="menuitem">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.48 3 2 6.58 2 11c0 2.83 1.84 5.32 4.62 6.74-.2.73-.73 2.66-.84 3.08-.13.52.19.51.4.37.17-.11 2.62-1.78 3.68-2.5.69.1 1.41.16 2.14.16 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
+                <span>카카오톡 공유</span>
+              </button>
+              <button type="button" class="share-menu-item" data-share="naver" role="menuitem">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.27 12.84 7.42 2H2v20h5.73V11.16L16.58 22H22V2h-5.73z"/></svg>
+                <span>네이버 공유</span>
+              </button>
+              <button type="button" class="share-menu-item" data-share="facebook" role="menuitem">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z"/></svg>
+                <span>페이스북 공유</span>
+              </button>
+              <button type="button" class="share-menu-item" data-share="x" role="menuitem">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                <span>엑스(X) 공유</span>
+              </button>
+            </div>
+          </div>
         </div>
       </section>
+      <div class="share-toast" id="share-toast" role="status" aria-live="polite"></div>
+
+      <script is:inline>
+        (() => {
+          const toggleBtn = document.getElementById('btn-share-toggle');
+          const popover = document.getElementById('share-popover');
+          const toastEl = document.getElementById('share-toast');
+          if (!toggleBtn || !popover) return;
+
+          const showToast = (msg) => {
+            if (!toastEl) return;
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            setTimeout(() => toastEl.classList.remove('show'), 2600);
+          };
+
+          const closeMenu = () => {
+            popover.hidden = true;
+            toggleBtn.setAttribute('aria-expanded', 'false');
+          };
+
+          toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = popover.hidden;
+            popover.hidden = !willOpen;
+            toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+          });
+
+          document.addEventListener('click', (e) => {
+            if (!popover.hidden && !popover.contains(e.target) && e.target !== toggleBtn) closeMenu();
+          });
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !popover.hidden) closeMenu();
+          });
+
+          const copyUrl = async (url, msg) => {
+            try {
+              await navigator.clipboard.writeText(url);
+              showToast(msg);
+            } catch {
+              const ta = document.createElement('textarea');
+              ta.value = url;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+              showToast(msg);
+            }
+          };
+
+          popover.querySelectorAll('.share-menu-item').forEach((item) => {
+            item.addEventListener('click', async () => {
+              const type = item.getAttribute('data-share');
+              const pageUrl = window.location.href;
+              const pageTitle = document.title;
+              closeMenu();
+
+              if (type === 'copy') {
+                await copyUrl(pageUrl, '링크가 복사되었습니다!');
+              } else if (type === 'kakao') {
+                if (navigator.share) {
+                  try {
+                    await navigator.share({ title: pageTitle, url: pageUrl });
+                    return;
+                  } catch {}
+                }
+                await copyUrl(pageUrl, '링크가 복사되었습니다! 카카오톡에 붙여넣기 하세요.');
+              } else if (type === 'naver') {
+                window.open('https://share.naver.com/web/shareView?url=' + encodeURIComponent(pageUrl) + '&title=' + encodeURIComponent(pageTitle), '_blank', 'noopener,noreferrer,width=600,height=640');
+              } else if (type === 'facebook') {
+                window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(pageUrl), '_blank', 'noopener,noreferrer,width=600,height=560');
+              } else if (type === 'x') {
+                window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(pageTitle) + '&url=' + encodeURIComponent(pageUrl), '_blank', 'noopener,noreferrer,width=600,height=500');
+              }
+            });
+          });
+        })();
+      </script>
 
       {
         post.data.faq && post.data.faq.length > 0 && (
