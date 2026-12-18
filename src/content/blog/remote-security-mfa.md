@@ -2,7 +2,7 @@
 title: "중소기업 원격근무 보안: 보안 토큰과 이중 인증 솔루션 실무 선택 기준"
 description: "중소기업 원격근무 환경에서 계정 탈취를 막고 보안성을 높이기 위한 국산 보안 토큰 및 모바일 이중 인증(MFA) 솔루션 도입 비교와 구축 체크리스트."
 pubDate: 2026-12-18
-createdAt: "2026-12-18T04:10:02.119Z"
+createdAt: "2026-12-18T04:14:06.541Z"
 category: "보안 · 네트워크"
 tags: ["원격근무보안", "보안토큰", "이중인증", "MFA", "중소기업보안"]
 coverNodes: ["하드웨어 보안 토큰", "소프트웨어 OTP / FIDO2"]
@@ -17,8 +17,6 @@ faq:
   - question: "암호모듈 검증(KCMVP) 여부가 솔루션 선택 시 왜 중요한가요?"
     answer: "공공기관 사업 연계나 국가 R&D 과제 수행, 혹은 자체 보안 감사를 받는 중소기업의 경우 국정원 KCMVP 검증 필 암호모듈 탑재 솔루션 사용이 필수 규정으로 명시되어 있는 경우가 많기 때문입니다."
 sources:
-  - title: "소규모 기업을 위한 원격 근무 보안: 2026 가이드 사본 (kr.linkedin.com)"
-    url: "https://kr.linkedin.com/pulse/copy-remote-work-security-small-businesses-2026-guide-teplinskiy-3mjce?tl=ko"
   - title: "원격 근무 서비스 시장 규모 및 점유율 분석 | 2026-2031 (mordorintelligence.kr)"
     url: "https://www.mordorintelligence.kr/industry-reports/remote-workplace-services-market"
   - title: "기업의 원격 근무 보안 위험 18가지 (sentinelone.com)"
