@@ -112,7 +112,9 @@
   {
     "topic": "중소기업 원격근무 보안 강화를 위한 국산 보안 토큰 및 이중 인증 솔루션 도입",
     "category": "보안 · 네트워크",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "remote-security-mfa.md",
+    "generatedAt": "2026-12-18"
   },
   {
     "topic": "네이버 스마트스토어 매출 분석 및 광고비 최적화를 위한 AI 데이터 분석 툴 추천",
