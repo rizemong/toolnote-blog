@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateOgForPost } from './generate-og.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -90,7 +91,7 @@ function normalizeMarkdownBody(raw) {
     .trim();
 }
 
-function buildMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, faq, sources, infographic, body }) {
+function buildMarkdown({ title, description, pubDate, createdAt, category, tags, coverNodes, draft, faq, sources, captureGuides, infographic, body }) {
   const lines = [
     '---',
     `title: ${yamlEscape(title)}`,
@@ -118,6 +119,17 @@ function buildMarkdown({ title, description, pubDate, createdAt, category, tags,
     for (const src of sources) {
       lines.push(`  - title: ${yamlEscape(src.title)}`);
       lines.push(`    url: ${yamlEscape(src.url)}`);
+    }
+  }
+
+  if (Array.isArray(captureGuides) && captureGuides.length > 0) {
+    lines.push('captureGuides:');
+    for (const cg of captureGuides.slice(0, 2)) {
+      lines.push(`  - url: ${yamlEscape(cg.url)}`);
+      lines.push(`    area: ${yamlEscape(cg.area)}`);
+      lines.push(`    caption: ${yamlEscape(cg.caption || '')}`);
+      lines.push(`    filename: ${yamlEscape(cg.filename)}`);
+      lines.push(`    insertAfterHeading: ${yamlEscape(cg.insertAfterHeading)}`);
     }
   }
 
@@ -466,7 +478,8 @@ ${researchBlock}
 5. FAQ: 검색자가 실제로 궁금해할 만한 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
 6. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하고, 본문 중간에 강조할 내용 1~2개는 인용 콜아웃으로 넣되 "핵심 포인트"만 반복하지 말고 \`> **실전 팁:**\`, \`> **주의할 점:**\`, \`> **체크 기준:**\`, \`> **비용 함정:**\` 등 문맥에 맞게 라벨을 다양화하세요.
 7. 인포그래픽(infographic): 글의 핵심을 시각화할 수 있도록 metrics(3~4개, 20~100 점수 및 짧은 요약값), pros(장점 3개), cons(주의할 점 3개), picks(상황별 추천 3개)를 반드시 채우세요.
-8. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
+8. 실제 화면 캡처 가이드(captureGuides): 본문 중간에 넣으면 좋은 실제 화면 캡처 1~2곳을 제안하세요. url은 반드시 위 [최신 웹 검색 조사 결과]에 실제로 등장한 공식 페이지 주소만 사용하고, 없는 URL은 절대 만들지 마세요. (적합한 공식 URL이 없으면 빈 배열 [])
+9. 아래 JSON 스키마에 정확히 맞춰 응답하세요.`;
 
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -524,9 +537,24 @@ ${researchBlock}
             },
             required: ['metrics', 'pros', 'cons', 'picks'],
           },
+          captureGuides: {
+            type: 'ARRAY',
+            description: '본문 중간에 넣을 실제 공식 화면 캡처 가이드 1~2곳 (실존 공식 URL만 사용)',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                url: { type: 'STRING', description: '검색 결과에 실제 등장한 공식 페이지 URL' },
+                area: { type: 'STRING', description: '어느 화면/영역을 캡처하면 좋은지 구체적 설명' },
+                caption: { type: 'STRING', description: '이미지 아래에 넣을 짧은 설명(alt/캡션)' },
+                filename: { type: 'STRING', description: '저장 파일명 (예: public/images/posts/<slug>-1.png)' },
+                insertAfterHeading: { type: 'STRING', description: '본문에서 이미지를 넣을 H2/H3 소제목' },
+              },
+              required: ['url', 'area', 'caption', 'filename', 'insertAfterHeading'],
+            },
+          },
           body: { type: 'STRING', description: 'Markdown 형식 본문 (H2/H3/비교표 포함)' },
         },
-        required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'body'],
+        required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'captureGuides', 'body'],
       },
     },
   };
@@ -538,12 +566,28 @@ ${researchBlock}
   }
 
   const parsed = JSON.parse(rawJson);
+  const cleanSlug = sanitizeSlug(parsed.slug);
   const finalSources = research.sources;
+  const allowedUrls = new Set(finalSources.map((s) => s.url));
+  const rawGuides = Array.isArray(parsed.captureGuides) ? parsed.captureGuides : [];
+  const cleanGuides = rawGuides
+    .filter((g) => g && typeof g.url === 'string' && /^https?:\/\//i.test(g.url) && isOfficialSourceUrl(g.url) && (allowedUrls.size === 0 || allowedUrls.has(g.url) || research.notes.includes(g.url)))
+    .slice(0, 2)
+    .map((g, idx) => ({
+      url: g.url.trim(),
+      area: String(g.area || '').trim(),
+      caption: String(g.caption || '').trim(),
+      filename: `public/images/posts/${cleanSlug}-${idx + 1}.png`,
+      insertAfterHeading: String(g.insertAfterHeading || '').trim(),
+    }))
+    .filter((g) => g.area);
+
   return {
     ...parsed,
-    slug: sanitizeSlug(parsed.slug),
+    slug: cleanSlug,
     category,
     sources: finalSources,
+    captureGuides: cleanGuides,
   };
 }
 
@@ -659,6 +703,40 @@ async function main() {
 
   await fs.writeFile(targetPath, markdown, 'utf8');
   console.log(`✅ 저장 완료: src/content/blog/${filename}`);
+
+  try {
+    const ogPath = await generateOgForPost({
+      slug: article.slug,
+      title: article.title,
+      category: article.category,
+      description: article.description,
+      force: true,
+    });
+    console.log(`🖼️ 대표 썸네일 생성 완료: ${path.relative(ROOT, ogPath)}`);
+  } catch (err) {
+    console.log(`⚠️ 대표 썸네일 생성 건너뜀: ${err.message}`);
+  }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const summaryLines = [
+      `## 📝 자동 생성 완료: ${article.title}`,
+      `- 파일: \`src/content/blog/${filename}\``,
+      `- 대표 썸네일: \`public/images/posts/${article.slug}.png\``,
+      '',
+    ];
+    if (Array.isArray(article.captureGuides) && article.captureGuides.length > 0) {
+      summaryLines.push('### 📸 실제 화면 캡처 체크리스트 (선택 추가용)');
+      article.captureGuides.forEach((g, idx) => {
+        summaryLines.push(`- [ ] **캡처 ${idx + 1}**: [${g.url}](${g.url})`);
+        summaryLines.push(`  - 찍을 위치: ${g.area}`);
+        summaryLines.push(`  - 저장 파일명: \`${g.filename}\``);
+        summaryLines.push(`  - 넣을 소제목 아래: **${g.insertAfterHeading}**`);
+        if (g.caption) summaryLines.push(`  - 추천 캡션: ${g.caption}`);
+      });
+      summaryLines.push('');
+    }
+    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, summaryLines.join('\n') + '\n', 'utf8');
+  }
 
   if (queueState && queueState.idx !== -1 && !opts.mock) {
     queueState.topics[queueState.idx].status = 'done';

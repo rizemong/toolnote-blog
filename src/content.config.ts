@@ -29,6 +29,17 @@ const blog = defineCollection({
         })
       )
       .optional(),
+    captureGuides: z
+      .array(
+        z.object({
+          url: z.string(),
+          area: z.string(),
+          caption: z.string().optional(),
+          filename: z.string(),
+          insertAfterHeading: z.string(),
+        })
+      )
+      .optional(),
     infographic: z
       .object({
         metrics: z

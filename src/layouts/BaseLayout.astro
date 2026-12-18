@@ -17,6 +17,7 @@ interface Props {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   showProgress?: boolean;
   ogType?: 'website' | 'article';
+  ogImage?: string;
 }
 
 const {
@@ -26,10 +27,11 @@ const {
   jsonLd,
   showProgress = false,
   ogType = 'website',
+  ogImage: ogImageProp,
 } = Astro.props;
 
 const pageTitle = title === SITE_TITLE || title.length > 50 ? title : `${title} | 툴노트`;
-const ogImage = new URL('/og-default.png', Astro.site).toString();
+const ogImage = new URL(ogImageProp || '/og-default.png', Astro.site).toString();
 ---
 
 <!doctype html>

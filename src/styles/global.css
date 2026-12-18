@@ -1650,3 +1650,19 @@ main {
   opacity: 0.38;
   cursor: not-allowed;
 }
+
+/* 글 상단 대표 썸네일 이미지 */
+.article-hero-figure {
+  margin: 0 0 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fafaf9;
+}
+
+.article-hero-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1200 / 630;
+}

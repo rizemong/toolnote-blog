@@ -192,7 +192,7 @@ function parseFrontmatter(raw) {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (/^(faq|sources|infographic):\s*$/.test(line)) {
+    if (/^(faq|sources|infographic|captureGuides):\s*$/.test(line)) {
       extraLines.push(line);
       i++;
       while (i < lines.length && (/^\s+/.test(lines[i]) || lines[i].trim() === '')) {
@@ -408,6 +408,32 @@ function extractFaqFromYaml(extraYaml) {
   return list.filter((q) => q.question);
 }
 
+function extractCaptureGuidesFromYaml(extraYaml) {
+  const list = [];
+  if (!extraYaml) return list;
+  const lines = extraYaml.split(/\r?\n/);
+  let inCg = false;
+  let cur = null;
+  const unq = (s) => {
+    const t = String(s || '').trim();
+    try { return JSON.parse(t); } catch { return t.replace(/^['"]|['"]$/g, ''); }
+  };
+  for (const line of lines) {
+    if (/^captureGuides:\s*$/.test(line)) { inCg = true; continue; }
+    if (/^[a-zA-Z0-9_]+:\s*$/.test(line)) { inCg = false; continue; }
+    if (!inCg) continue;
+    const uMatch = line.match(/^\s*-\s*url:\s*(.+)$/);
+    if (uMatch) {
+      cur = { url: String(unq(uMatch[1])), area: '', caption: '', filename: '', insertAfterHeading: '' };
+      list.push(cur);
+      continue;
+    }
+    const kv = line.match(/^\s*(area|caption|filename|insertAfterHeading):\s*(.+)$/);
+    if (kv && cur) cur[kv[1]] = String(unq(kv[2]));
+  }
+  return list.filter((g) => g.url && g.area);
+}
+
 function extractSourcesFromYaml(extraYaml) {
   const sources = [];
   if (!extraYaml) return sources;
@@ -460,6 +486,7 @@ async function listBlogPosts(env) {
         extraYaml,
         faq: extractFaqFromYaml(extraYaml),
         sources: extractSourcesFromYaml(extraYaml),
+        captureGuides: extractCaptureGuidesFromYaml(extraYaml),
         infographic: extractInfographicFromYaml(extraYaml),
         body,
       };
@@ -824,7 +851,8 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
    - 주의: '상황별 추천'은 하단 인포그래픽 카드로 별도 표시되므로 본문 끝에 같은 추천 목록을 중복 작성하지 마세요.
 4. FAQ: 독자가 실제로 궁금해할 구체적인 질문과 답변 4개를 faq 배열에 작성하세요.
 5. 중요: body 문자열 안에는 문단, 소제목(##, ###), 표 각 행 사이에 반드시 줄바꿈(\\n)을 포함해 작성하고, 본문 중간에 독자가 꼭 봐야 할 내용 1~2개는 인용 콜아웃으로 강조하되 "핵심 포인트"만 반복하지 말고 \`> **실전 팁:**\`, \`> **주의할 점:**\`, \`> **체크 기준:**\`, \`> **비용 함정:**\` 등 문맥에 맞게 라벨을 다양화하세요. 본문 안에 확인되지 않은 URL을 임의로 적지 마세요.
-6. 인포그래픽(infographic): 글의 핵심을 시각화할 수 있도록 metrics(3~4개 항목, 0~100 상대 점수 및 짧은 요약값), pros(핵심 장점 3개), cons(주의할 점·한계 3개), picks(상황별 추천 3개)를 반드시 채우세요.`;
+6. 인포그래픽(infographic): 글의 핵심을 시각화할 수 있도록 metrics(3~4개 항목, 0~100 상대 점수 및 짧은 요약값), pros(핵심 장점 3개), cons(주의할 점·한계 3개), picks(상황별 추천 3개)를 반드시 채우세요.
+7. 실제 화면 캡처 가이드(captureGuides): 본문 중간에 넣으면 좋은 실제 화면 캡처 1~2곳을 제안하세요. url은 반드시 위 [실시간 웹 검색 조사 결과]에 실제로 등장한 공식 페이지 주소만 사용하고, 없는 URL은 절대 만들지 마세요. (적합한 공식 URL이 없으면 빈 배열 [])`;
 
   const data = await callGeminiWithFallback(
     {
@@ -880,9 +908,24 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
               },
               required: ['metrics', 'pros', 'cons', 'picks'],
             },
+            captureGuides: {
+              type: 'ARRAY',
+              description: '본문 중간에 넣을 실제 공식 화면 캡처 가이드 1~2곳 (실존 공식 URL만 사용)',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  url: { type: 'STRING' },
+                  area: { type: 'STRING' },
+                  caption: { type: 'STRING' },
+                  filename: { type: 'STRING' },
+                  insertAfterHeading: { type: 'STRING' },
+                },
+                required: ['url', 'area', 'caption', 'filename', 'insertAfterHeading'],
+              },
+            },
             body: { type: 'STRING' },
           },
-          required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'body'],
+          required: ['slug', 'title', 'description', 'tags', 'faq', 'infographic', 'captureGuides', 'body'],
         },
       },
     },
@@ -934,6 +977,28 @@ async function generatePostWithGemini({ topic, category, draft, notes }, env) {
     for (const s of finalSources) {
       mdLines.push(`  - title: ${JSON.stringify(s.title)}`);
       mdLines.push(`    url: ${JSON.stringify(s.url)}`);
+    }
+  }
+  const allowedUrls = new Set(finalSources.map((s) => s.url));
+  const cleanGuides = (Array.isArray(parsed.captureGuides) ? parsed.captureGuides : [])
+    .filter((g) => g && typeof g.url === 'string' && /^https?:\/\//i.test(g.url) && isOfficialSourceUrl(g.url) && (allowedUrls.size === 0 || allowedUrls.has(g.url) || research.notes.includes(g.url)))
+    .slice(0, 2)
+    .map((g, idx) => ({
+      url: g.url.trim(),
+      area: String(g.area || '').trim(),
+      caption: String(g.caption || '').trim(),
+      filename: `public/images/posts/${slug}-${idx + 1}.png`,
+      insertAfterHeading: String(g.insertAfterHeading || '').trim(),
+    }))
+    .filter((g) => g.area);
+  if (cleanGuides.length > 0) {
+    mdLines.push('captureGuides:');
+    for (const cg of cleanGuides) {
+      mdLines.push(`  - url: ${JSON.stringify(cg.url)}`);
+      mdLines.push(`    area: ${JSON.stringify(cg.area)}`);
+      mdLines.push(`    caption: ${JSON.stringify(cg.caption)}`);
+      mdLines.push(`    filename: ${JSON.stringify(cg.filename)}`);
+      mdLines.push(`    insertAfterHeading: ${JSON.stringify(cg.insertAfterHeading)}`);
     }
   }
   if (parsed.infographic && typeof parsed.infographic === 'object') {
@@ -1247,6 +1312,13 @@ const ADMIN_HTML = `<!doctype html>
             <thead><tr><th>제목</th><th>카테고리</th><th>조회수</th><th>검색 유입 (구글·네이버)</th><th></th></tr></thead>
             <tbody id="dash-recent-tbody"></tbody>
           </table>
+        </div>
+        <div class="card" id="dash-capture-card" style="display:none;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+            <strong>최근 글 실제 화면 캡처 가이드</strong>
+            <span style="font-size:0.8rem;color:var(--muted);">공개 글에는 숨겨지며, 직접 캡처 후 본문에 넣으면 신뢰도가 높아집니다</span>
+          </div>
+          <div id="dash-capture-list" style="display:grid;gap:0.75rem;"></div>
         </div>
       </section>
 
@@ -1700,6 +1772,32 @@ const ADMIN_HTML = `<!doctype html>
       }).join('');
       renderSidebarCategories();
       renderPostsTable();
+
+      const capturePosts = posts.filter((p) => Array.isArray(p.captureGuides) && p.captureGuides.length > 0).slice(0, 5);
+      const capCard = el('dash-capture-card');
+      const capList = el('dash-capture-list');
+      if (capCard && capList) {
+        if (capturePosts.length === 0) {
+          capCard.style.display = 'none';
+        } else {
+          capCard.style.display = 'block';
+          capList.innerHTML = capturePosts.map((p) =>
+            '<div style="border:1px solid var(--line);border-radius:9px;padding:0.85rem 1rem;background:#fafaf9;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.45rem;">' +
+                '<strong>' + escapeHtml(p.title) + '</strong>' +
+                '<button class="btn" style="padding:0.25rem 0.6rem;font-size:0.78rem;" onclick="openEditor(\\'' + escapeHtml(p.file) + '\\')">글 수정 →</button>' +
+              '</div>' +
+              p.captureGuides.map((g, i) =>
+                '<div style="font-size:0.84rem;color:#3f3f46;padding:0.35rem 0;border-top:1px dashed var(--line);">' +
+                  '<strong>캡처 ' + (i + 1) + ':</strong> <a href="' + escapeHtml(g.url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">' + escapeHtml(g.url) + ' ↗</a><br/>' +
+                  '• 찍을 위치: ' + escapeHtml(g.area) + '<br/>' +
+                  '• 넣을 소제목 아래: <b>' + escapeHtml(g.insertAfterHeading) + '</b> · 파일명: <code>' + escapeHtml(g.filename) + '</code>' +
+                '</div>'
+              ).join('') +
+            '</div>'
+          ).join('');
+        }
+      }
     }
 
     el('posts-search').addEventListener('input', (e) => { searchQuery = e.target.value; renderPostsTable(); });
@@ -1722,14 +1820,29 @@ const ADMIN_HTML = `<!doctype html>
       el('f-body').value = p.body;
       const srcBox = el('capture-sources-box');
       const srcLinks = el('capture-sources-links');
-      if (Array.isArray(p.sources) && p.sources.length > 0) {
+      const hasSources = Array.isArray(p.sources) && p.sources.length > 0;
+      const hasGuides = Array.isArray(p.captureGuides) && p.captureGuides.length > 0;
+      if (hasSources || hasGuides) {
         srcBox.style.display = 'block';
-        srcLinks.innerHTML = p.sources.map((s) =>
-          '<div style="display:inline-flex;align-items:center;gap:0.25rem;background:#fff;border:1px solid var(--line);border-radius:7px;padding:0.2rem 0.35rem;">' +
-            '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;font-weight:600;color:var(--ink);padding:0.15rem 0.35rem;">' + escapeHtml(s.title) + ' ↗</a>' +
-            '<button type="button" class="btn btn-accent" style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="fetchOgImage(\\'' + escapeHtml(s.url) + '\\', \\'' + escapeHtml(s.title) + '\\', this)">+ 이미지 가져오기</button>' +
-          '</div>'
-        ).join('');
+        let boxHtml = '';
+        if (hasGuides) {
+          boxHtml += '<div style="width:100%;display:grid;gap:0.4rem;margin-bottom:' + (hasSources ? '0.6rem' : '0') + ';">' +
+            p.captureGuides.map((g, i) =>
+              '<div style="background:#fff;border:1px solid #bfdbfe;border-radius:7px;padding:0.5rem 0.7rem;font-size:0.8rem;line-height:1.5;">' +
+                '<strong>📸 추천 캡처 ' + (i + 1) + ':</strong> <a href="' + escapeHtml(g.url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:700;">' + escapeHtml(g.url) + ' ↗</a><br/>' +
+                '찍을 영역: ' + escapeHtml(g.area) + ' · 위치: <b>' + escapeHtml(g.insertAfterHeading) + '</b> 아래 · 파일명: <code>' + escapeHtml(g.filename) + '</code>' +
+              '</div>'
+            ).join('') + '</div>';
+        }
+        if (hasSources) {
+          boxHtml += p.sources.map((s) =>
+            '<div style="display:inline-flex;align-items:center;gap:0.25rem;background:#fff;border:1px solid var(--line);border-radius:7px;padding:0.2rem 0.35rem;">' +
+              '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;font-weight:600;color:var(--ink);padding:0.15rem 0.35rem;">' + escapeHtml(s.title) + ' ↗</a>' +
+              '<button type="button" class="btn btn-accent" style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="fetchOgImage(\\'' + escapeHtml(s.url) + '\\', \\'' + escapeHtml(s.title) + '\\', this)">+ 이미지 가져오기</button>' +
+            '</div>'
+          ).join('');
+        }
+        srcLinks.innerHTML = boxHtml;
       } else {
         srcBox.style.display = 'none';
         srcLinks.innerHTML = '';
@@ -2701,7 +2814,7 @@ export default {
           const trigger = config.enabled
             ? `on:\n  schedule:\n    # kst-config: ${JSON.stringify(config)}\n    - cron: '${cron}'\n  workflow_dispatch:`
             : `on:\n  # kst-config: ${JSON.stringify(config)}\n  workflow_dispatch:`;
-          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          TAVILY_API_KEY: \${{ secrets.TAVILY_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git pull --rebase && git push)\n`;
+          const yml = `name: Auto Generate Blog Post\n\n${trigger}\n\npermissions:\n  contents: write\n\njobs:\n  generate-post:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@v4\n      - name: Setup Node.js\n        uses: actions/setup-node@v4\n        with:\n          node-version: '22'\n          cache: 'npm'\n      - name: Install dependencies (for OG thumbnail generation)\n        run: npm ci --no-audit --no-fund\n      - name: Random natural delay (1-45 min on schedule)\n        if: github.event_name == 'schedule'\n        run: sleep \$(( (RANDOM % 45 + 1) * 60 ))\n      - name: Generate new article with Gemini\n        env:\n          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}\n          TAVILY_API_KEY: \${{ secrets.TAVILY_API_KEY }}\n          GEMINI_MODEL: gemini-3.5-flash\n        run: node scripts/generate-post.mjs\n      - name: Commit and push generated post\n        run: |\n          git config user.name "ToolNote Bot"\n          git config user.email "bot@users.noreply.github.com"\n          git add src/content/blog scripts/topics.json public/images/posts\n          git diff --cached --quiet || (git commit -m "Auto: generate new blog post" && git pull --rebase && git push)\n`;
           await ghPutFile('.github/workflows/auto-post.yml', yml, 'Update auto-post schedule', env);
           return jsonResponse(config);
         }

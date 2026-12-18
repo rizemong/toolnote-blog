@@ -44,6 +44,7 @@ const readingMinutes = Math.max(
 );
 
 const canonical = new URL(`/blog/${post.id}/`, Astro.site).toString();
+const heroImage = `/images/posts/${post.id}.png`;
 
 const articleSchema = {
   '@context': 'https://schema.org',
@@ -88,6 +89,7 @@ if (post.data.faq && post.data.faq.length > 0) {
   jsonLd={jsonLd}
   showProgress={true}
   ogType="article"
+  ogImage={heroImage}
 >
   <div class="article-shell">
     <article class="article-main">
@@ -114,12 +116,16 @@ if (post.data.faq && post.data.faq.length > 0) {
 
       <AdSlot label="본문 상단 광고 영역" />
 
-      <CoverGraphic
-        title={post.data.title}
-        category={post.data.category}
-        tags={post.data.tags}
-        coverNodes={post.data.coverNodes}
-      />
+      <figure class="article-hero-figure">
+        <img
+          src={heroImage}
+          alt={post.data.title}
+          width="1200"
+          height="630"
+          loading="eager"
+          decoding="async"
+        />
+      </figure>
 
       <ArticleInfographic mode="summary" infographic={post.data.infographic} />
 
