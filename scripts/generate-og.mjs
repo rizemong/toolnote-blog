@@ -33,9 +33,13 @@ function parseFrontmatterSimple(raw) {
   if (!m) return {};
   const meta = {};
   for (const line of m[1].split(/\r?\n/)) {
-    const kv = line.match(/^(title|description|category):\s*(.+)$/);
+    const kv = line.match(/^(title|description|category|tags):\s*(.+)$/);
     if (!kv) continue;
     let v = kv[2].trim();
+    if (kv[1] === 'tags' && v.startsWith('[')) {
+      try { meta.tags = JSON.parse(v); } catch { meta.tags = []; }
+      continue;
+    }
     if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
       try { v = JSON.parse(v); } catch { v = v.slice(1, -1); }
     }
@@ -49,7 +53,7 @@ function truncateText(text, maxLen) {
   return s.length > maxLen ? s.slice(0, maxLen - 1).trimEnd() + '…' : s;
 }
 
-export async function generateOgForPost({ slug, title, category, description, force = false }) {
+export async function generateOgForPost({ slug, title, category, description, tags = [], force = false }) {
   await fs.mkdir(OUT_DIR, { recursive: true });
   const outPath = path.join(OUT_DIR, `${slug}.png`);
   if (!force) {
@@ -60,10 +64,13 @@ export async function generateOgForPost({ slug, title, category, description, fo
   }
 
   const fonts = await loadFonts();
-  const safeTitle = truncateText(title || slug, 54);
-  const safeDesc = truncateText(description || BRAND_SUB, 92);
+  const safeTitle = truncateText(title || slug, 52);
   const safeCat = String(category || '아티클').trim();
-  const titleSize = safeTitle.length > 36 ? 46 : safeTitle.length > 26 ? 52 : 58;
+  const safeTags = (Array.isArray(tags) ? tags : [])
+    .map((t) => String(t || '').trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const titleSize = safeTitle.length > 36 ? 48 : safeTitle.length > 26 ? 54 : 60;
 
   const tree = {
     type: 'div',
@@ -71,13 +78,13 @@ export async function generateOgForPost({ slug, title, category, description, fo
       style: {
         width: '1200px',
         height: '630px',
-        backgroundColor: '#fafaf9',
+        backgroundImage: 'linear-gradient(135deg, #0b1120 0%, #111113 55%, #172554 100%)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         fontFamily: 'Pretendard',
-        color: '#111113',
+        color: '#ffffff',
         position: 'relative',
       },
       children: [
@@ -89,8 +96,8 @@ export async function generateOgForPost({ slug, title, category, description, fo
               top: 0,
               left: 0,
               width: '1200px',
-              height: '10px',
-              backgroundColor: '#0055ff',
+              height: '8px',
+              backgroundImage: 'linear-gradient(90deg, #0055ff 0%, #38bdf8 100%)',
             },
           },
         },
@@ -122,12 +129,12 @@ export async function generateOgForPost({ slug, title, category, description, fo
                         style: {
                           display: 'flex',
                           alignItems: 'center',
-                          backgroundColor: '#eff4ff',
-                          color: '#0055ff',
-                          border: '1.5px solid #bfdbfe',
+                          backgroundColor: 'rgba(56, 189, 248, 0.14)',
+                          color: '#38bdf8',
+                          border: '1.5px solid rgba(56, 189, 248, 0.35)',
                           borderRadius: '999px',
                           padding: '10px 24px',
-                          fontSize: '24px',
+                          fontSize: '23px',
                           fontWeight: 700,
                         },
                         children: safeCat,
@@ -142,7 +149,7 @@ export async function generateOgForPost({ slug, title, category, description, fo
                           fontSize: '26px',
                           fontWeight: 700,
                           letterSpacing: '-0.03em',
-                          color: '#111113',
+                          color: '#e4e4e7',
                         },
                         children: BRAND_MARK,
                       },
@@ -150,14 +157,14 @@ export async function generateOgForPost({ slug, title, category, description, fo
                   ],
                 },
               },
-              // Main content: title + summary
+              // Main content: title + keyword tag pills
               {
                 type: 'div',
                 props: {
                   style: {
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '20px',
+                    gap: '28px',
                     width: '1064px',
                   },
                   children: [
@@ -168,26 +175,54 @@ export async function generateOgForPost({ slug, title, category, description, fo
                           width: '1064px',
                           fontSize: `${titleSize}px`,
                           fontWeight: 700,
-                          lineHeight: 1.28,
+                          lineHeight: 1.3,
                           letterSpacing: '-0.03em',
-                          color: '#111113',
+                          color: '#ffffff',
                         },
                         children: safeTitle,
                       },
                     },
-                    {
-                      type: 'div',
-                      props: {
-                        style: {
-                          width: '1064px',
-                          fontSize: '25px',
-                          fontWeight: 500,
-                          lineHeight: 1.5,
-                          color: '#52525b',
+                    safeTags.length > 0
+                      ? {
+                          type: 'div',
+                          props: {
+                            style: {
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: '12px',
+                              width: '1064px',
+                            },
+                            children: safeTags.map((t) => ({
+                              type: 'div',
+                              props: {
+                                style: {
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                                  border: '1px solid rgba(255, 255, 255, 0.16)',
+                                  borderRadius: '10px',
+                                  padding: '8px 18px',
+                                  fontSize: '22px',
+                                  fontWeight: 500,
+                                  color: '#cbd5e1',
+                                },
+                                children: `#${t}`,
+                              },
+                            })),
+                          },
+                        }
+                      : {
+                          type: 'div',
+                          props: {
+                            style: {
+                              width: '1064px',
+                              fontSize: '24px',
+                              fontWeight: 500,
+                              color: '#94a3b8',
+                            },
+                            children: truncateText(description || BRAND_SUB, 80),
+                          },
                         },
-                        children: safeDesc,
-                      },
-                    },
                   ],
                 },
               },
@@ -200,7 +235,7 @@ export async function generateOgForPost({ slug, title, category, description, fo
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     width: '1064px',
-                    borderTop: '2px solid #e4e4e7',
+                    borderTop: '1.5px solid rgba(255, 255, 255, 0.14)',
                     paddingTop: '22px',
                   },
                   children: [
@@ -210,9 +245,9 @@ export async function generateOgForPost({ slug, title, category, description, fo
                         style: {
                           display: 'flex',
                           alignItems: 'center',
-                          fontSize: '22px',
+                          fontSize: '21px',
                           fontWeight: 500,
-                          color: '#71717a',
+                          color: '#94a3b8',
                         },
                         children: BRAND_SUB,
                       },
@@ -221,10 +256,10 @@ export async function generateOgForPost({ slug, title, category, description, fo
                       type: 'div',
                       props: {
                         style: {
-                          width: '64px',
+                          width: '68px',
                           height: '6px',
                           borderRadius: '999px',
-                          backgroundColor: '#0055ff',
+                          backgroundImage: 'linear-gradient(90deg, #0055ff 0%, #38bdf8 100%)',
                         },
                       },
                     },
@@ -263,6 +298,7 @@ async function runCli() {
       title: meta.title || slug,
       category: meta.category || '아티클',
       description: meta.description || '',
+      tags: meta.tags || [],
       force: forceAll || Boolean(onlySlug),
     });
     generated++;

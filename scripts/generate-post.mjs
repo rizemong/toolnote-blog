@@ -710,6 +710,7 @@ async function main() {
       title: article.title,
       category: article.category,
       description: article.description,
+      tags: article.tags || [],
       force: true,
     });
     console.log(`🖼️ 대표 썸네일 생성 완료: ${path.relative(ROOT, ogPath)}`);
