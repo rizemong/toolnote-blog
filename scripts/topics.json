@@ -138,7 +138,9 @@
   {
     "topic": "국내 워드프레스 블로거를 위한 고성능 클라우드 호스팅 및 CDN 설정 가이드",
     "category": "클라우드 · 호스팅",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "wordpress-hosting-cdn.md",
+    "generatedAt": "2026-12-19"
   },
   {
     "topic": "재택근무 직장인을 위한 사내 망분리 및 클라우드 보안 접속 솔루션 도입 가이드",
