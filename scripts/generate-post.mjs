@@ -420,6 +420,7 @@ async function researchWithGoogleSearch(topic) {
 
 async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash') {
   const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
+  const retryDelays = [3000, 6000, 12000, 20000];
   let lastError = '';
 
   for (const model of candidates) {
@@ -427,19 +428,42 @@ async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) return res.json();
-      lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
-      if (res.status !== 503 && res.status !== 429) throw new Error(lastError);
-      await new Promise((r) => setTimeout(r, 2000));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (txt && payload?.generationConfig?.responseMimeType === 'application/json') {
+            try {
+              JSON.parse(txt);
+              return data;
+            } catch {
+              lastError = `Gemini JSON 파싱 실패 (${model}, 시도 ${attempt + 1})`;
+              console.log(`⚠️ ${lastError}, 재시도합니다...`);
+            }
+          } else if (txt) {
+            return data;
+          } else {
+            lastError = `Gemini 빈 응답 (${model}, 시도 ${attempt + 1})`;
+          }
+        } else {
+          lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
+          if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+          console.log(`⚠️ ${model} 일시 오류 (${res.status}), ${retryDelays[attempt] / 1000}초 후 재시도...`);
+        }
+      } catch (err) {
+        if (String(err.message || '').startsWith('Gemini API 오류 (')) throw err;
+        lastError = `네트워크 오류 (${model}): ${err.message}`;
+      }
+      await new Promise((r) => setTimeout(r, retryDelays[attempt] || 5000));
     }
   }
-  throw new Error(lastError);
+  throw new Error(lastError || 'Gemini API 호출 실패');
 }
 
 async function generateWithGemini(topic, category, apiKey, model) {

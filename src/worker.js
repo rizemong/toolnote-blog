@@ -548,6 +548,7 @@ function normalizeMarkdownBody(raw) {
 
 async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.5-flash') {
   const candidates = [...new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])];
+  const retryDelays = [1500, 3000, 5000];
   let lastError = '';
 
   for (const model of candidates) {
@@ -555,16 +556,35 @@ async function callGeminiWithFallback(payload, apiKey, primaryModel = 'gemini-3.
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) return res.json();
-      lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
-      if (res.status !== 503 && res.status !== 429) throw new Error(lastError);
-      await new Promise((r) => setTimeout(r, 1500));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (txt && payload?.generationConfig?.responseMimeType === 'application/json') {
+            try {
+              JSON.parse(txt);
+              return data;
+            } catch {
+              lastError = `Gemini JSON 파싱 오류 (${model})`;
+            }
+          } else if (txt) {
+            return data;
+          }
+        } else {
+          lastError = `Gemini API 오류 (${res.status}): ${await res.text()}`;
+          if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+        }
+      } catch (err) {
+        if (String(err.message || '').startsWith('Gemini API 오류 (')) throw err;
+        lastError = `네트워크 오류 (${model}): ${err.message}`;
+      }
+      await new Promise((r) => setTimeout(r, retryDelays[attempt] || 2000));
     }
   }
   throw new Error(lastError || 'Gemini API가 일시적으로 혼잡합니다. 잠시 후 다시 시도해 주세요.');
