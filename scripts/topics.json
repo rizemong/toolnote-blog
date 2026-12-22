@@ -119,7 +119,9 @@
   {
     "topic": "네이버 스마트스토어 매출 분석 및 광고비 최적화를 위한 AI 데이터 분석 툴 추천",
     "category": "AI 툴",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "naver-adboost-shopping.md",
+    "generatedAt": "2026-12-22"
   },
   {
     "topic": "카카오워크 vs 잔디 vs 슬랙: 국내 기업 환경에 맞는 메신저 및 협업 툴 비교",
