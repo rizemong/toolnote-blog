@@ -100,7 +100,9 @@
   {
     "topic": "대학생과 팀 프로젝트를 위한 실시간 협업 화이트보드 툴 비교: 패들렛 vs 미로",
     "category": "생산성",
-    "status": "pending"
+    "status": "done",
+    "generatedFile": "padlet-vs-miro.md",
+    "generatedAt": "2026-12-24"
   },
   {
     "topic": "1인 크리에이터를 위한 국내 고속 웹호스팅 및 CDN 서비스 비교 가이드",
