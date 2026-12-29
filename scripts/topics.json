@@ -152,5 +152,12 @@
     "status": "done",
     "generatedFile": "remote-network-security.md",
     "generatedAt": "2026-12-26"
+  },
+  {
+    "topic": "소상공인과 HR 담당자를 위한 국내외 전자계약 솔루션 비교 및 추천: 모두싸인 vs 싸인오케이 vs 도큐싸인",
+    "category": "업무 자동화 & 기업 솔루션",
+    "status": "done",
+    "generatedFile": "modeusign-signok-docusign.md",
+    "generatedAt": "2026-12-29"
   }
 ]
