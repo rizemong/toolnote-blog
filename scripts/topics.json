@@ -159,5 +159,12 @@
     "status": "done",
     "generatedFile": "modeusign-signok-docusign.md",
     "generatedAt": "2026-12-29"
+  },
+  {
+    "topic": "국내 스타트업과 소상공인을 위한 AI 기반 주52시간 근태관리 및 급여 자동화 솔루션 비교: 플렉스(flex) vs 시프티(Shiftee)",
+    "category": "업무 자동화",
+    "status": "done",
+    "generatedFile": "flex-shiftee-payroll.md",
+    "generatedAt": "2026-12-31"
   }
 ]
